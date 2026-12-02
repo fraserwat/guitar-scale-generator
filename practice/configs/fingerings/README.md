@@ -58,16 +58,19 @@ tab:                              # the hand-authored TAB, low E to high e
 A `display_label` is derived by the engine (not stored in the config):
 `"E Shape"` for pentatonic forms, `"4th Finger Form (E-root)"` (correct
 ordinal suffix plus the anchor string) for scale and arpeggio forms,
-`"E Root (1st Inversion)"` for chord forms — the anchor-string suffix is
-what tells same-inversion variants (e.g. E-root vs A-root) apart in the UI.
+`"E Root Drop 2 (1st Inversion)"` for chord forms — the anchor-string suffix
+is what tells same-inversion variants (e.g. E-root vs A-root) apart in the UI,
+and the voicing tag (`Drop 2` / `Drop 3`, from the scale's `menu_group`) tells
+the two voicings apart.
 
 Chord-category forms are a fully separate concept from arpeggios — see
 `../scales.yaml`'s comment header. Each chord-category *scale* (not the
 fingering form) declares one `inversion` (0-3, an index into that scale's
-own `intervals` — 0 is root position) and a `menu_group`
-(`core_diatonic` | `altered`), so there's one scale entry per (chord type,
-inversion), e.g. `major7_chord_0th_inv` .. `major7_chord_3rd_inv`. A chord
-fingering form just references one of those scales via `scale:` — it
+own `intervals` — 0 is root position) and a `menu_group` (`drop_2` |
+`drop_3`), so there's one scale entry per (chord type, inversion, voicing):
+drop 2 is `major7_chord_0th_inv` .. `major7_chord_3rd_inv`, drop 3 is
+`major7_drop3_chord_0th_inv` .. `major7_drop3_chord_3rd_inv` (E-root only). A
+chord fingering form just references one of those scales via `scale:` — it
 carries neither `starting_finger` nor `caged_shape`.
 
 ## Authoring rules (enforced as hard errors at load time)

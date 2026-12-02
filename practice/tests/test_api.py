@@ -113,7 +113,7 @@ class IndexPageTests(TestCase):
         """Inside the Arpeggios group the redundant suffix is dropped
         ("Major 7 Arpeggio" renders as "Major 7"); Scales names stay full.
         Chord Inv. scales don't get an individual checkbox at all — they're
-        bundled into one "Core Diatonic"/"Altered" checkbox per menu_group
+        bundled into one "Drop 2"/"Drop 3" checkbox per menu_group
         (see test_index_chord_scales_bundled_by_menu_group)."""
         html = self.client.get("/").content.decode()
         playable = self.playable_scale_ids()
@@ -129,23 +129,28 @@ class IndexPageTests(TestCase):
                     self.assertIn(f">{spec['name']}</span>", html)
 
     def test_index_chord_scales_bundled_by_menu_group(self):
-        """Chord Inv. has one checkbox per menu_group with playable
-        content ("Core Diatonic", not one per chord type/inversion); its
-        value is every playable scale id in that group, comma-joined —
-        exactly what /api/round/?scales= already accepts."""
+        """Chord Inv. has one checkbox per menu_group ("Drop 2", "Drop 3"),
+        not one per chord type/inversion; each value is every scale id in
+        that group, comma-joined — exactly what /api/round/?scales= already
+        accepts."""
         html = self.client.get("/").content.decode()
         chord_inv_at = html.index(">Chord Inv.</button>")
         section_end = html.index('id="start-wrap"', chord_inv_at)
         section = html[chord_inv_at:section_end]
-        self.assertIn(">Core Diatonic</span>", section)
         self.assertNotIn("Major 7 Chord", html)
-        idx = section.index('value="')
-        value = section[idx + 7:section.index('"', idx + 7)]
-        ids = value.split(",")
-        self.assertIn("major7_chord_0th_inv", ids)
-        for scale_id in ids:
-            self.assertEqual(
-                theory.load_scales()[scale_id]["menu_group"], "core_diatonic")
+        self.assertNotIn("Core Diatonic", html)
+        self.assertLess(section.index(">Drop 2</span>"),
+                        section.index(">Drop 3</span>"))
+        scales = theory.load_scales()
+        for menu_group, label in (("drop_2", "Drop 2"), ("drop_3", "Drop 3")):
+            with self.subTest(menu_group=menu_group):
+                name_at = section.index(f">{label}</span>")
+                start = section.rindex('value="', 0, name_at) + len('value="')
+                ids = section[start:section.index('"', start)].split(",")
+                expected = [s for s, spec in scales.items()
+                            if spec["category"] == "chord"
+                            and spec["menu_group"] == menu_group]
+                self.assertEqual(sorted(ids), sorted(expected))
 
     def test_index_exercise_hint_and_headings(self):
         html = self.client.get("/").content.decode()
@@ -204,9 +209,10 @@ class ValidRoundMixin:
             root_label = {"root_low_e": "E", "root_low_a": "A",
                           "root_low_d": "D"}[form["anchor"]]
             inversion = scales[form["scale"]]["inversion"]
+            voicing = theory.MENU_GROUP_LABELS[scales[form["scale"]]["menu_group"]]
             self.assertEqual(
                 data["display_label"],
-                f"{root_label} Root ({theory.ordinal(inversion)} Inversion)")
+                f"{root_label} Root {voicing} ({theory.ordinal(inversion)} Inversion)")
         else:
             self.assertIsNone(data["caged_shape"])
             self.assertIsInstance(data["starting_finger"], int)
@@ -352,7 +358,18 @@ class ChordRoundApiTests(TestCase):
         data = resp.json()
         self.assertEqual(data["category"], "chord")
         self.assertIsNone(data["direction"])
-        self.assertEqual(data["display_label"], "E Root (1st Inversion)")
+        self.assertEqual(data["display_label"], "E Root Drop 2 (1st Inversion)")
+
+    def test_drop3_round_label_names_the_voicing(self):
+        """Drop 3 is E-root only, so the scale's one form is the E-root
+        drop 3 form; its label says "Drop 3" so it reads apart from drop 2."""
+        resp = self.client.get("/api/round/?scales=major7_drop3_chord_1st_inv")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["form_id"], "major7-drop3-chord-e-root-1st-inv")
+        self.assertEqual(data["category"], "chord")
+        self.assertIsNone(data["direction"])
+        self.assertEqual(data["display_label"], "E Root Drop 3 (1st Inversion)")
 
 
 class PickFormIdTests(SimpleTestCase):

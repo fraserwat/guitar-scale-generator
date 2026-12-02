@@ -105,7 +105,7 @@ STRING_BASE_SEMITONES = {6: 0, 5: 5, 4: 10, 3: 15, 2: 19, 1: 24}
 #   scale/arpeggio forms  -> finger forms ("2nd Finger Form"; the arpeggio
 #                            forms are derived from the same-finger scale
 #                            forms, so they share the finger-form language)
-#   chord forms            -> inversion labels ("E Root (1st Inversion)");
+#   chord forms            -> inversion labels ("E Root Drop 2 (1st Inversion)");
 #                            a chord-category scale carries one specific
 #                            inversion (0 = root position), unlike arpeggio
 #                            scales which are always root position
@@ -113,9 +113,11 @@ CATEGORIES = ("pentatonic", "arpeggio", "scale", "chord")
 CAGED_CATEGORIES = ("pentatonic",)
 CAGED_SHAPES = ("C", "A", "G", "E", "D")
 
-# Chord-category scales pick which menu row ("Core Diatonic" vs "Altered")
-# they're offered under on the start screen.
-MENU_GROUPS = ("core_diatonic", "altered")
+# Chord-category scales pick which menu row ("Drop 2" vs "Drop 3") they're
+# offered under on the start screen. The row name also tags the chord's
+# display label, so the two voicings of one root and inversion read apart.
+MENU_GROUP_LABELS = {"drop_2": "Drop 2", "drop_3": "Drop 3"}
+MENU_GROUPS = tuple(MENU_GROUP_LABELS)
 
 
 class ConfigError(ValueError):
@@ -406,7 +408,9 @@ def _validate_fingering(raw: object, path: Path, scales: Mapping[str, dict]) -> 
         caged_shape = None
         starting_finger = None
         inversion = scales[scale_id]["inversion"]
-        display_label = f"{root_label} Root ({ordinal(inversion)} Inversion)"
+        voicing = MENU_GROUP_LABELS[scales[scale_id]["menu_group"]]
+        display_label = (f"{root_label} Root {voicing} "
+                         f"({ordinal(inversion)} Inversion)")
     else:  # category in ("scale", "arpeggio")
         if "caged_shape" in raw:
             raise ConfigError(

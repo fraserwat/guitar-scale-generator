@@ -52,7 +52,7 @@ EXPECTED_SCALES = {
         ("Natural Minor Scale", [0, 2, 3, 5, 7, 8, 10], "scale"),
 }
 
-# Chord Inv. scales: one entry per (chord type, inversion) — a fully
+# Chord Inv. scales: one entry per (chord type, inversion, voicing) — a fully
 # separate concept from the *_arpeggio scales above (see EXPECTED_SCALES).
 _CHORD_TYPES = {
     "major7_chord": ("Major 7", [0, 4, 7, 11]),
@@ -62,12 +62,20 @@ _CHORD_TYPES = {
     "diminished7_chord": ("Diminished 7", [0, 3, 6, 9]),
 }
 _INVERSION_SUFFIXES = {0: "0th", 1: "1st", 2: "2nd", 3: "3rd"}
+# Drop 2 keeps the bare ids (major7_chord_0th_inv); drop 3 inserts "_drop3"
+# before "_chord" (major7_drop3_chord_0th_inv).
 EXPECTED_CHORD_SCALES = {}
+EXPECTED_CHORD_MENU_GROUPS = {}
 for _prefix, (_name, _intervals) in _CHORD_TYPES.items():
     for _n, _ord in _INVERSION_SUFFIXES.items():
-        EXPECTED_CHORD_SCALES[f"{_prefix}_{_ord}_inv"] = (
-            f"{_name} Chord", _intervals, "chord", _n,
-        )
+        for _voicing_prefix, _group in ((_prefix, "drop_2"),
+                                        (_prefix.replace("_chord", "_drop3_chord"),
+                                         "drop_3")):
+            _scale_id = f"{_voicing_prefix}_{_ord}_inv"
+            EXPECTED_CHORD_SCALES[_scale_id] = (
+                f"{_name} Chord", _intervals, "chord", _n,
+            )
+            EXPECTED_CHORD_MENU_GROUPS[_scale_id] = _group
 
 
 def frets_by_string(notes):
@@ -334,6 +342,17 @@ class ScaleIntervalTests(SimpleTestCase):
                 self.assertEqual(scales[scale_id]["inversion"], inversion)
                 self.assertIn(scales[scale_id]["menu_group"], theory.MENU_GROUPS)
 
+    def test_chord_scales_menu_group_by_voicing(self):
+        """Drop 2 scales (the original set) sit under "drop_2"; the drop 3
+        twins sit under "drop_3". Nothing else is in either row."""
+        scales = theory.load_scales()
+        chord_ids = {s for s, spec in scales.items() if spec["category"] == "chord"}
+        self.assertEqual(chord_ids, set(EXPECTED_CHORD_MENU_GROUPS))
+        for scale_id, group in EXPECTED_CHORD_MENU_GROUPS.items():
+            with self.subTest(scale=scale_id):
+                self.assertEqual(scales[scale_id]["menu_group"], group)
+        self.assertEqual(theory.MENU_GROUPS, ("drop_2", "drop_3"))
+
     def test_scale_names(self):
         expected_names = (
             [name for name, _, _ in EXPECTED_SCALES.values()]
@@ -484,7 +503,7 @@ class ResolveFormExhaustiveTests(SimpleTestCase):
     def test_every_form_every_key(self):
         fingerings = theory.load_fingerings()
         scales = theory.load_scales()
-        self.assertEqual(len(fingerings), 112)
+        self.assertEqual(len(fingerings), 132)
         for form_id, form in fingerings.items():
             intervals = set(scales[form["scale"]]["intervals"])
             all_offsets = [o for offs in form["offsets"].values() for o in offs]

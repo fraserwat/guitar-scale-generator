@@ -7,8 +7,6 @@ from django.views.decorators.http import require_GET
 from . import theory
 
 
-CHORD_MENU_GROUP_LABELS = {"core_diatonic": "Core Diatonic", "altered": "Altered"}
-
 # Picker heading for each form category. Four categories, three headings:
 # pentatonic and scale forms both sit under Scales, so the draw treats them
 # as one parent. Every category needs an entry, so an unknown one fails
@@ -21,7 +19,7 @@ def _exercise_groups():
     """Group configured scales for the start-menu exercise picker.
 
     Scales/Arpeggios: one checkbox per scale. Chord Inv.: one checkbox
-    per menu_group ("Core Diatonic", "Altered"), value = every playable
+    per menu_group ("Drop 2", "Drop 3"), value = every playable
     scale id in that group, comma-joined (same format /api/round/?scales=
     already accepts). Formless scales/groups are omitted.
     """
@@ -44,13 +42,13 @@ def _exercise_groups():
         ids = chord_group_ids[menu_group]
         if ids:
             groups[2]["items"].append({"id": ",".join(ids),
-                                       "name": CHORD_MENU_GROUP_LABELS[menu_group]})
+                                       "name": theory.MENU_GROUP_LABELS[menu_group]})
     return groups
 
 
 def _pick_form_id(form_ids, fingerings):
     """Draw a form id parent-first: a picker parent uniformly, then a form
-    uniformly within it. Keeps Chord Inv.'s 60 variations from swamping the
+    uniformly within it. Keeps Chord Inv.'s 80 variations from swamping the
     scale and arpeggio forms when everything is ticked.
     """
     pools = {}

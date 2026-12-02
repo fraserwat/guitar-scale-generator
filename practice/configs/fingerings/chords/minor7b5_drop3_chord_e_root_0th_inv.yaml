@@ -1,0 +1,14 @@
+# Drop 3 E-root voicing, strings E-D-G-B (A and high e muted), key A.
+# Bass on the E string is the root (inversion 0).
+id: minor7b5-drop3-chord-e-root-0th-inv
+scale: minor7b5_drop3_chord_0th_inv   # scale id from ../../scales.yaml
+name: "Minor 7b5 — Root Position (E-root, Drop 3)"
+anchor: root_low_e
+example_key: A
+tab:
+  E: [5]
+  A: []
+  D: [5]
+  G: [5]
+  B: [4]
+  e: []
