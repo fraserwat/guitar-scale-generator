@@ -6,10 +6,10 @@
 #   scale | arpeggio  -> finger forms  ("2nd Finger Form"),
 #                        `starting_finger` required (the arpeggio forms are
 #                        derived from the same-finger scale forms)
-#   chord             -> inversion labels ("E Root (1st Inversion)"); needs
-#                        `inversion` (0-3) and `menu_group`
-#                        (core_diatonic | altered); one entry per
-#                        (chord type, inversion), separate from arpeggios
+#   chord             -> inversion labels ("E Root Drop 2 (1st Inversion)");
+#                        needs `inversion` (0-3) and `menu_group`
+#                        (drop_2 | drop_3); one entry per (chord type,
+#                        inversion, voicing), separate from arpeggios
 #
 # Adding a new scale is just a new entry here (plus fingering configs that
 # reference it in configs/fingerings/).
@@ -58,126 +58,248 @@ natural_minor_scale:
   intervals: [0, 2, 3, 5, 7, 8, 10]
   category: scale
 
-# Chord Inv. — Core Diatonic (major7 / minor7 / dominant7 / minor7b5).
+# Chord Inv. — Drop 2 (major7 / minor7 / dominant7 / minor7b5 / diminished7).
+# Every inversion here is a drop 2 voicing; see the Drop 3 block below.
 major7_chord_0th_inv:
   name: "Major 7 Chord"
   intervals: [0, 4, 7, 11]
   category: chord
   inversion: 0
-  menu_group: core_diatonic
+  menu_group: drop_2
 major7_chord_1st_inv:
   name: "Major 7 Chord"
   intervals: [0, 4, 7, 11]
   category: chord
   inversion: 1
-  menu_group: core_diatonic
+  menu_group: drop_2
 major7_chord_2nd_inv:
   name: "Major 7 Chord"
   intervals: [0, 4, 7, 11]
   category: chord
   inversion: 2
-  menu_group: core_diatonic
+  menu_group: drop_2
 major7_chord_3rd_inv:
   name: "Major 7 Chord"
   intervals: [0, 4, 7, 11]
   category: chord
   inversion: 3
-  menu_group: core_diatonic
+  menu_group: drop_2
 minor7_chord_0th_inv:
   name: "Minor 7 Chord"
   intervals: [0, 3, 7, 10]
   category: chord
   inversion: 0
-  menu_group: core_diatonic
+  menu_group: drop_2
 minor7_chord_1st_inv:
   name: "Minor 7 Chord"
   intervals: [0, 3, 7, 10]
   category: chord
   inversion: 1
-  menu_group: core_diatonic
+  menu_group: drop_2
 minor7_chord_2nd_inv:
   name: "Minor 7 Chord"
   intervals: [0, 3, 7, 10]
   category: chord
   inversion: 2
-  menu_group: core_diatonic
+  menu_group: drop_2
 minor7_chord_3rd_inv:
   name: "Minor 7 Chord"
   intervals: [0, 3, 7, 10]
   category: chord
   inversion: 3
-  menu_group: core_diatonic
+  menu_group: drop_2
 dominant7_chord_0th_inv:
   name: "Dominant 7 Chord"
   intervals: [0, 4, 7, 10]
   category: chord
   inversion: 0
-  menu_group: core_diatonic
+  menu_group: drop_2
 dominant7_chord_1st_inv:
   name: "Dominant 7 Chord"
   intervals: [0, 4, 7, 10]
   category: chord
   inversion: 1
-  menu_group: core_diatonic
+  menu_group: drop_2
 dominant7_chord_2nd_inv:
   name: "Dominant 7 Chord"
   intervals: [0, 4, 7, 10]
   category: chord
   inversion: 2
-  menu_group: core_diatonic
+  menu_group: drop_2
 dominant7_chord_3rd_inv:
   name: "Dominant 7 Chord"
   intervals: [0, 4, 7, 10]
   category: chord
   inversion: 3
-  menu_group: core_diatonic
+  menu_group: drop_2
 minor7b5_chord_0th_inv:
   name: "Minor 7b5 Chord"
   intervals: [0, 3, 6, 10]
   category: chord
   inversion: 0
-  menu_group: core_diatonic
+  menu_group: drop_2
 minor7b5_chord_1st_inv:
   name: "Minor 7b5 Chord"
   intervals: [0, 3, 6, 10]
   category: chord
   inversion: 1
-  menu_group: core_diatonic
+  menu_group: drop_2
 minor7b5_chord_2nd_inv:
   name: "Minor 7b5 Chord"
   intervals: [0, 3, 6, 10]
   category: chord
   inversion: 2
-  menu_group: core_diatonic
+  menu_group: drop_2
 minor7b5_chord_3rd_inv:
   name: "Minor 7b5 Chord"
   intervals: [0, 3, 6, 10]
   category: chord
   inversion: 3
-  menu_group: core_diatonic
+  menu_group: drop_2
 
-# Chord Inv. — Altered (diminished7 today; augmented etc. can join later).
 diminished7_chord_0th_inv:
   name: "Diminished 7 Chord"
   intervals: [0, 3, 6, 9]
   category: chord
   inversion: 0
-  menu_group: altered
+  menu_group: drop_2
 diminished7_chord_1st_inv:
   name: "Diminished 7 Chord"
   intervals: [0, 3, 6, 9]
   category: chord
   inversion: 1
-  menu_group: altered
+  menu_group: drop_2
 diminished7_chord_2nd_inv:
   name: "Diminished 7 Chord"
   intervals: [0, 3, 6, 9]
   category: chord
   inversion: 2
-  menu_group: altered
+  menu_group: drop_2
 diminished7_chord_3rd_inv:
   name: "Diminished 7 Chord"
   intervals: [0, 3, 6, 9]
   category: chord
   inversion: 3
-  menu_group: altered
+  menu_group: drop_2
+
+# Chord Inv. — Drop 3 (E-root only; strings E-D-G-B, see configs/fingerings/chords/).
+major7_drop3_chord_0th_inv:
+  name: "Major 7 Chord"
+  intervals: [0, 4, 7, 11]
+  category: chord
+  inversion: 0
+  menu_group: drop_3
+major7_drop3_chord_1st_inv:
+  name: "Major 7 Chord"
+  intervals: [0, 4, 7, 11]
+  category: chord
+  inversion: 1
+  menu_group: drop_3
+major7_drop3_chord_2nd_inv:
+  name: "Major 7 Chord"
+  intervals: [0, 4, 7, 11]
+  category: chord
+  inversion: 2
+  menu_group: drop_3
+major7_drop3_chord_3rd_inv:
+  name: "Major 7 Chord"
+  intervals: [0, 4, 7, 11]
+  category: chord
+  inversion: 3
+  menu_group: drop_3
+minor7_drop3_chord_0th_inv:
+  name: "Minor 7 Chord"
+  intervals: [0, 3, 7, 10]
+  category: chord
+  inversion: 0
+  menu_group: drop_3
+minor7_drop3_chord_1st_inv:
+  name: "Minor 7 Chord"
+  intervals: [0, 3, 7, 10]
+  category: chord
+  inversion: 1
+  menu_group: drop_3
+minor7_drop3_chord_2nd_inv:
+  name: "Minor 7 Chord"
+  intervals: [0, 3, 7, 10]
+  category: chord
+  inversion: 2
+  menu_group: drop_3
+minor7_drop3_chord_3rd_inv:
+  name: "Minor 7 Chord"
+  intervals: [0, 3, 7, 10]
+  category: chord
+  inversion: 3
+  menu_group: drop_3
+dominant7_drop3_chord_0th_inv:
+  name: "Dominant 7 Chord"
+  intervals: [0, 4, 7, 10]
+  category: chord
+  inversion: 0
+  menu_group: drop_3
+dominant7_drop3_chord_1st_inv:
+  name: "Dominant 7 Chord"
+  intervals: [0, 4, 7, 10]
+  category: chord
+  inversion: 1
+  menu_group: drop_3
+dominant7_drop3_chord_2nd_inv:
+  name: "Dominant 7 Chord"
+  intervals: [0, 4, 7, 10]
+  category: chord
+  inversion: 2
+  menu_group: drop_3
+dominant7_drop3_chord_3rd_inv:
+  name: "Dominant 7 Chord"
+  intervals: [0, 4, 7, 10]
+  category: chord
+  inversion: 3
+  menu_group: drop_3
+minor7b5_drop3_chord_0th_inv:
+  name: "Minor 7b5 Chord"
+  intervals: [0, 3, 6, 10]
+  category: chord
+  inversion: 0
+  menu_group: drop_3
+minor7b5_drop3_chord_1st_inv:
+  name: "Minor 7b5 Chord"
+  intervals: [0, 3, 6, 10]
+  category: chord
+  inversion: 1
+  menu_group: drop_3
+minor7b5_drop3_chord_2nd_inv:
+  name: "Minor 7b5 Chord"
+  intervals: [0, 3, 6, 10]
+  category: chord
+  inversion: 2
+  menu_group: drop_3
+minor7b5_drop3_chord_3rd_inv:
+  name: "Minor 7b5 Chord"
+  intervals: [0, 3, 6, 10]
+  category: chord
+  inversion: 3
+  menu_group: drop_3
+diminished7_drop3_chord_0th_inv:
+  name: "Diminished 7 Chord"
+  intervals: [0, 3, 6, 9]
+  category: chord
+  inversion: 0
+  menu_group: drop_3
+diminished7_drop3_chord_1st_inv:
+  name: "Diminished 7 Chord"
+  intervals: [0, 3, 6, 9]
+  category: chord
+  inversion: 1
+  menu_group: drop_3
+diminished7_drop3_chord_2nd_inv:
+  name: "Diminished 7 Chord"
+  intervals: [0, 3, 6, 9]
+  category: chord
+  inversion: 2
+  menu_group: drop_3
+diminished7_drop3_chord_3rd_inv:
+  name: "Diminished 7 Chord"
+  intervals: [0, 3, 6, 9]
+  category: chord
+  inversion: 3
+  menu_group: drop_3

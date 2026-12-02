@@ -1,0 +1,14 @@
+# Drop 3 E-root voicing, strings E-D-G-B (A and high e muted), key A.
+# Bass on the E string is the 5th (inversion 2).
+id: diminished7-drop3-chord-e-root-2nd-inv
+scale: diminished7_drop3_chord_2nd_inv   # scale id from ../../scales.yaml
+name: "Diminished 7 — 2nd Inversion (E-root, Drop 3)"
+anchor: root_low_e
+example_key: A
+tab:
+  E: [11]
+  A: []
+  D: [10]
+  G: [11]
+  B: [10]
+  e: []

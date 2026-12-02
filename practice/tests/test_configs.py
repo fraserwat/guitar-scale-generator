@@ -93,8 +93,9 @@ VALID_CHORD_FORM = {
 # derived from the same-finger major-scale forms), the five CAGED boxes
 # of each pentatonic scale, and the shipped Chord Inv. forms: all four
 # inversions of major7/minor7/dominant7/minor7b5/diminished7 on E-root,
-# A-root and D-root.
-EXPECTED_FORM_COUNTS = {"scale": 12, "arpeggio": 30, "pentatonic": 10, "chord": 60}
+# A-root and D-root (drop 2), plus the same chord types and inversions as
+# drop 3 on E-root only.
+EXPECTED_FORM_COUNTS = {"scale": 12, "arpeggio": 30, "pentatonic": 10, "chord": 80}
 EXPECTED_FORM_IDS = {
     "major7-chord-e-root-0th-inv",
     "major7-chord-e-root-1st-inv",
@@ -156,6 +157,26 @@ EXPECTED_FORM_IDS = {
     "diminished7-chord-d-root-1st-inv",
     "diminished7-chord-d-root-2nd-inv",
     "diminished7-chord-d-root-3rd-inv",
+    "major7-drop3-chord-e-root-0th-inv",
+    "major7-drop3-chord-e-root-1st-inv",
+    "major7-drop3-chord-e-root-2nd-inv",
+    "major7-drop3-chord-e-root-3rd-inv",
+    "dominant7-drop3-chord-e-root-0th-inv",
+    "dominant7-drop3-chord-e-root-1st-inv",
+    "dominant7-drop3-chord-e-root-2nd-inv",
+    "dominant7-drop3-chord-e-root-3rd-inv",
+    "minor7-drop3-chord-e-root-0th-inv",
+    "minor7-drop3-chord-e-root-1st-inv",
+    "minor7-drop3-chord-e-root-2nd-inv",
+    "minor7-drop3-chord-e-root-3rd-inv",
+    "minor7b5-drop3-chord-e-root-0th-inv",
+    "minor7b5-drop3-chord-e-root-1st-inv",
+    "minor7b5-drop3-chord-e-root-2nd-inv",
+    "minor7b5-drop3-chord-e-root-3rd-inv",
+    "diminished7-drop3-chord-e-root-0th-inv",
+    "diminished7-drop3-chord-e-root-1st-inv",
+    "diminished7-drop3-chord-e-root-2nd-inv",
+    "diminished7-drop3-chord-e-root-3rd-inv",
     "major-pentatonic-c-shape",
     "major-pentatonic-a-shape",
     "major-pentatonic-g-shape",
@@ -226,9 +247,61 @@ def load_temp(*forms):
 
 
 class ShippedConfigTests(SimpleTestCase):
-    def test_112_configs_load_and_validate(self):
+    def test_132_configs_load_and_validate(self):
         fingerings = theory.load_fingerings()
-        self.assertEqual(len(fingerings), 112)
+        self.assertEqual(len(fingerings), 132)
+
+    def test_drop3_forms_are_e_root_on_strings_e_d_g_b(self):
+        """Drop 3 is E-root only, voiced on strings E-D-G-B with A and high
+        e muted. Drop 3 forms sit under the drop_3 menu row; every other
+        chord form stays under drop_2."""
+        scales = theory.load_scales()
+        drop3 = {fid: form for fid, form in theory.load_fingerings().items()
+                 if "drop3" in fid}
+        self.assertEqual(len(drop3), 20)
+        for form_id, form in drop3.items():
+            with self.subTest(form=form_id):
+                self.assertEqual(form["anchor"], "root_low_e")
+                self.assertEqual(form["tab"]["A"], [])
+                self.assertEqual(form["tab"]["e"], [])
+                self.assertEqual(
+                    {s for s, frets in form["tab"].items() if frets},
+                    {"E", "D", "G", "B"})
+                self.assertEqual(scales[form["scale"]]["menu_group"], "drop_3")
+        for form_id, form in theory.load_fingerings().items():
+            if form["category"] == "chord" and "drop3" not in form_id:
+                with self.subTest(form=form_id):
+                    self.assertEqual(
+                        scales[form["scale"]]["menu_group"], "drop_2")
+
+    def test_drop3_shape_drops_the_third_from_top(self):
+        """Drop 3 = a close voicing with its 3rd-from-top tone moved down an
+        octave. So the bass (E string) plus an octave sits between the D and
+        G notes, and the G and B notes sit above it. String offsets come
+        from STRING_BASE_SEMITONES (semitones above low E)."""
+        for form_id, form in theory.load_fingerings().items():
+            if "drop3" not in form_id:
+                continue
+            with self.subTest(form=form_id):
+                (e_fret,), (d_fret,), (g_fret,), (b_fret,) = (
+                    form["tab"]["E"], form["tab"]["D"],
+                    form["tab"]["G"], form["tab"]["B"])
+                dropped = e_fret + 12          # bass lifted an octave
+                d_pitch = theory.STRING_BASE_SEMITONES[4] + d_fret
+                g_pitch = theory.STRING_BASE_SEMITONES[3] + g_fret
+                b_pitch = theory.STRING_BASE_SEMITONES[2] + b_fret
+                self.assertLess(d_pitch, dropped)
+                self.assertLess(dropped, g_pitch)
+                self.assertLessEqual(g_pitch, b_pitch)
+
+    def test_drop3_root_position_matches_c_maj7_example(self):
+        """The Cmaj7 drop 3 written 8X998X (E-D-G-B, root in the bass) moved
+        to key A (down 3 frets) is 5X6605X. Checks the hand-authored TAB
+        against the reference shape."""
+        form = theory.load_fingerings()["major7-drop3-chord-e-root-0th-inv"]
+        self.assertEqual(form["tab"], {
+            "E": [5], "A": [], "D": [6], "G": [6], "B": [5], "e": [],
+        })
 
     def test_count_by_category(self):
         """3 E-root + 3 A-root finger forms for each of the major and
@@ -320,9 +393,11 @@ class ShippedConfigTests(SimpleTestCase):
                 self.assertIsNone(form["starting_finger"])
                 scales = theory.load_scales()
                 inversion = scales[form["scale"]]["inversion"]
+                voicing = theory.MENU_GROUP_LABELS[scales[form["scale"]]["menu_group"]]
                 self.assertEqual(
                     form["display_label"],
-                    f"{root_label} Root ({theory.ordinal(inversion)} Inversion)",
+                    f"{root_label} Root {voicing} "
+                    f"({theory.ordinal(inversion)} Inversion)",
                 )
             else:
                 self.assertIsNone(form["caged_shape"])
@@ -538,7 +613,7 @@ class ValidTempConfigTests(SimpleTestCase):
         self.assertEqual(form["category"], "chord")
         self.assertIsNone(form["caged_shape"])
         self.assertIsNone(form["starting_finger"])
-        self.assertEqual(form["display_label"], "E Root (1st Inversion)")
+        self.assertEqual(form["display_label"], "E Root Drop 2 (1st Inversion)")
         self.assertEqual(form["tab"]["E"], [9])
 
     def test_valid_0th_inversion_chord_config_loads(self):
@@ -555,7 +630,7 @@ class ValidTempConfigTests(SimpleTestCase):
         }
         fingerings = load_temp(root_position)
         form = fingerings["test-chord-form-0th"]
-        self.assertEqual(form["display_label"], "E Root (0th Inversion)")
+        self.assertEqual(form["display_label"], "E Root Drop 2 (0th Inversion)")
 
 
 class BrokenConfigTests(SimpleTestCase):
