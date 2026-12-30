@@ -14,36 +14,38 @@ from . import theory
 PARENT_BY_CATEGORY = {"pentatonic": "Scales", "scale": "Scales",
                       "arpeggio": "Arpeggios", "chord": "Chord Inv."}
 
+# Scales sharing one start-menu checkbox: scale id -> its label.
+MENU_BUNDLES = {
+    **dict.fromkeys(["major_pentatonic", "minor_pentatonic"],
+                    "Pentatonic Scales"),
+    **dict.fromkeys(["major7_arpeggio", "minor7_arpeggio",
+                     "dominant7_arpeggio", "minor7b5_arpeggio"], "Diatonic 7"),
+}
+
 
 def _exercise_groups():
     """Group configured scales for the start-menu exercise picker.
 
-    Scales/Arpeggios: one checkbox per scale. Chord Inv.: one checkbox
-    per menu_group ("Drop 2", "Drop 3"), value = every playable
-    scale id in that group, comma-joined (same format /api/round/?scales=
-    already accepts). Formless scales/groups are omitted.
+    One checkbox per label: a bundle name, a chord menu_group ("Drop 2")
+    or the scale's own name. Its value is the scale ids under that label,
+    comma-joined. Formless scales are omitted.
     """
     playable = {form["scale"] for form in theory.load_fingerings().values()}
-    groups = [{"label": "Scales", "items": []},
-              {"label": "Arpeggios", "items": []},
-              {"label": "Chord Inv.", "items": []}]
-    chord_group_ids = {group: [] for group in theory.MENU_GROUPS}
+    groups = {"Scales": {}, "Arpeggios": {}, "Chord Inv.": {}}
     for scale_id, spec in theory.load_scales().items():
         if scale_id not in playable:
             continue
-        if spec["category"] == "arpeggio":
-            groups[1]["items"].append(
-                {"id": scale_id, "name": spec["name"].removesuffix(" Arpeggio")})
-        elif spec["category"] == "chord":
-            chord_group_ids[spec["menu_group"]].append(scale_id)
+        if spec["category"] == "chord":
+            label = theory.MENU_GROUP_LABELS[spec["menu_group"]]
         else:
-            groups[0]["items"].append({"id": scale_id, "name": spec["name"]})
-    for menu_group in theory.MENU_GROUPS:
-        ids = chord_group_ids[menu_group]
-        if ids:
-            groups[2]["items"].append({"id": ",".join(ids),
-                                       "name": theory.MENU_GROUP_LABELS[menu_group]})
-    return groups
+            label = MENU_BUNDLES.get(
+                scale_id, spec["name"].removesuffix(" Arpeggio"))
+        parent = PARENT_BY_CATEGORY[spec["category"]]
+        groups[parent].setdefault(label, []).append(scale_id)
+    return [{"label": parent,
+             "items": [{"id": ",".join(ids), "name": name}
+                       for name, ids in items.items()]}
+            for parent, items in groups.items()]
 
 
 def _pick_form_id(form_ids, fingerings):

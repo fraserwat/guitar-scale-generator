@@ -2,6 +2,7 @@
 
 from collections import Counter
 import itertools
+import re
 from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
@@ -63,70 +64,43 @@ class IndexPageTests(TestCase):
         but have no shipped fingering forms)."""
         return {form["scale"] for form in theory.load_fingerings().values()}
 
-    def test_index_exercise_checkboxes_match_config(self):
-        """One checkbox per playable non-chord scale; chord scales bundle
-        one checkbox per menu_group instead (see the test below)."""
-        html = self.client.get("/").content.decode()
-        scales = theory.load_scales()
-        playable = self.playable_scale_ids()
-        non_chord = {s for s in playable if scales[s]["category"] != "chord"}
-        chord_groups = {scales[s]["menu_group"] for s in playable
-                        if scales[s]["category"] == "chord"}
-        self.assertEqual(html.count('class="exercise-checkbox"'),
-                         len(non_chord) + len(chord_groups))
-        for scale_id in scales:
-            if scales[scale_id]["category"] == "chord":
-                continue
-            with self.subTest(scale=scale_id):
-                if scale_id in playable:
-                    idx = html.index(f'value="{scale_id}"')
-                    self.assertIn("checked", html[idx:idx + 60])
-                else:
-                    self.assertNotIn(f'value="{scale_id}"', html)
+    PENTATONIC = ("major_pentatonic", "minor_pentatonic")
+    DIATONIC_7 = ("major7_arpeggio", "minor7_arpeggio",
+                  "dominant7_arpeggio", "minor7b5_arpeggio")
 
-    def test_index_exercise_group_membership_and_order(self):
-        """Scales group (pentatonic + scale categories) before Arpeggios;
-        names in config order within each group."""
-        html = self.client.get("/").content.decode()
-        scales_at = html.index(">Scales</button>")
-        arps_at = html.index(">Arpeggios</button>")
-        self.assertLess(scales_at, arps_at)
-        playable = self.playable_scale_ids()
-        last = scales_at
-        for scale_id, spec in theory.load_scales().items():
-            if spec["category"] in ("arpeggio", "chord") or scale_id not in playable:
-                continue
-            at = html.index(f">{spec['name']}</span>")
-            self.assertGreater(at, last, scale_id)
-            self.assertLess(at, arps_at, scale_id)
-            last = at
-        last = arps_at
-        for scale_id, spec in theory.load_scales().items():
-            if spec["category"] != "arpeggio" or scale_id not in playable:
-                continue
-            at = html.index(
-                f">{spec['name'].removesuffix(' Arpeggio')}</span>")
-            self.assertGreater(at, last, scale_id)
-            last = at
+    @staticmethod
+    def menu_items(html):
+        """(value, label) for every exercise checkbox, in page order."""
+        return re.findall(
+            r'class="exercise-checkbox"\s+value="([^"]*)"[^>]*checked>'
+            r'.*?class="exercise-name">([^<]*)</span>', html, re.S)
 
-    def test_index_arpeggio_suffix_stripped(self):
-        """Inside the Arpeggios group the redundant suffix is dropped
-        ("Major 7 Arpeggio" renders as "Major 7"); Scales names stay full.
-        Chord Inv. scales don't get an individual checkbox at all — they're
-        bundled into one "Drop 2"/"Drop 3" checkbox per menu_group
-        (see test_index_chord_scales_bundled_by_menu_group)."""
+    def test_index_scale_and_arpeggio_items(self):
+        """Exact Scales + Arpeggios checkboxes, in order: pentatonics share
+        one, the four diatonic 7ths share one, the rest stand alone with
+        the " Arpeggio" suffix dropped."""
+        items = self.menu_items(self.client.get("/").content.decode())
+        non_chord = [(value, label) for value, label in items
+                     if not label.startswith("Drop ")]
+        self.assertEqual(non_chord, [
+            (",".join(self.PENTATONIC), "Pentatonic Scales"),
+            ("major_scale", "Major Scale"),
+            ("natural_minor_scale", "Natural Minor Scale"),
+            (",".join(self.DIATONIC_7), "Diatonic 7"),
+            ("diminished7_arpeggio", "Diminished 7"),
+        ])
+
+    def test_index_covers_every_playable_scale_once(self):
+        """Bundling must not drop or duplicate anything tested."""
+        items = self.menu_items(self.client.get("/").content.decode())
+        ids = [i for value, _ in items for i in value.split(",")]
+        self.assertEqual(sorted(ids), sorted(self.playable_scale_ids()))
+
+    def test_index_exercise_group_order(self):
         html = self.client.get("/").content.decode()
-        playable = self.playable_scale_ids()
-        for scale_id, spec in theory.load_scales().items():
-            if scale_id not in playable or spec["category"] == "chord":
-                continue
-            with self.subTest(scale=scale_id):
-                if spec["category"] == "arpeggio":
-                    stripped = spec["name"].removesuffix(" Arpeggio")
-                    self.assertIn(f">{stripped}</span>", html)
-                    self.assertNotIn(spec["name"], html)
-                else:
-                    self.assertIn(f">{spec['name']}</span>", html)
+        order = [html.index(f">{label}</button>")
+                 for label in ("Scales", "Arpeggios", "Chord Inv.")]
+        self.assertEqual(order, sorted(order))
 
     def test_index_chord_scales_bundled_by_menu_group(self):
         """Chord Inv. has one checkbox per menu_group ("Drop 2", "Drop 3"),
