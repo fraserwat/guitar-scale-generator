@@ -107,15 +107,18 @@ STRING_BASE_SEMITONES = {6: 0, 5: 5, 4: 10, 3: 15, 2: 19, 1: 24}
 #                            forms, so they share the finger-form language)
 #   chord forms            -> inversion labels ("E Root Drop 2 (1st Inversion)");
 #                            a chord-category scale carries one specific
-#                            inversion (0 = root position), unlike arpeggio
-#                            scales which are always root position
+#                            inversion (0 = root position)
+#   voicing arpeggio forms -> "0th Inversion Form (D-root)": arpeggios built
+#                            around a chord voicing carry `inversion` and
+#                            `menu_group` like chord scales, and no finger
 CATEGORIES = ("pentatonic", "arpeggio", "scale", "chord")
 CAGED_CATEGORIES = ("pentatonic",)
 CAGED_SHAPES = ("C", "A", "G", "E", "D")
 
-# Chord-category scales pick which menu row ("Drop 2" vs "Drop 3") they're
-# offered under on the start screen. The row name also tags the chord's
-# display label, so the two voicings of one root and inversion read apart.
+# Voicing scales (chords, and arpeggios built around a chord voicing) pick
+# which menu row ("Drop 2" vs "Drop 3") they're offered under on the start
+# screen. The row name also tags the chord's display label, so the two
+# voicings of one root and inversion read apart.
 MENU_GROUP_LABELS = {"drop_2": "Drop 2", "drop_3": "Drop 3"}
 MENU_GROUPS = tuple(MENU_GROUP_LABELS)
 
@@ -283,37 +286,41 @@ def load_scales(path: str | Path | None = None) -> Mapping[str, dict]:
                 f"{CATEGORIES}, got {category!r}"
             )
 
-        # Chord-category scales carry two extra fields that fingering forms
-        # of that scale read: which chord tone is the bass note (inversion,
+        # Voicing scales carry two extra fields that fingering forms of
+        # that scale read: which chord tone is the bass note (inversion,
         # 0 = root position up to 3 = the highest of a 4-note chord) and
-        # which menu row it belongs to. Both are forbidden elsewhere so a
-        # stray field on the wrong category fails loudly rather than being
-        # silently ignored.
+        # which menu row it belongs to. Required for chords, optional (as a
+        # pair) for arpeggios, forbidden elsewhere so a stray field on the
+        # wrong category fails loudly rather than being silently ignored.
         inversion = spec.get("inversion")
         menu_group = spec.get("menu_group")
-        if category == "chord":
+        voiced = category == "chord" or (
+            category == "arpeggio"
+            and ("inversion" in spec or "menu_group" in spec)
+        )
+        if voiced:
             if not isinstance(inversion, int) or not 0 <= inversion <= len(intervals) - 1:
                 raise ConfigError(
                     f"{path}: scale {scale_id!r} 'inversion' is required for "
-                    f"category 'chord' and must be an int 0-{len(intervals) - 1} "
+                    f"category {category!r} and must be an int 0-{len(intervals) - 1} "
                     f"(one of the chord's own intervals), got {inversion!r}"
                 )
             if menu_group not in MENU_GROUPS:
                 raise ConfigError(
                     f"{path}: scale {scale_id!r} 'menu_group' is required for "
-                    f"category 'chord' and must be one of {MENU_GROUPS}, "
+                    f"category {category!r} and must be one of {MENU_GROUPS}, "
                     f"got {menu_group!r}"
                 )
         else:
             if "inversion" in spec:
                 raise ConfigError(
                     f"{path}: scale {scale_id!r} 'inversion' is forbidden for "
-                    f"category {category!r} (only 'chord' scales have inversions)"
+                    f"category {category!r} (only 'chord' and 'arpeggio' scales have inversions)"
                 )
             if "menu_group" in spec:
                 raise ConfigError(
                     f"{path}: scale {scale_id!r} 'menu_group' is forbidden for "
-                    f"category {category!r} (only 'chord' scales have a menu_group)"
+                    f"category {category!r} (only 'chord' and 'arpeggio' scales have a menu_group)"
                 )
 
         scales[scale_id] = {
@@ -378,10 +385,12 @@ def _validate_fingering(raw: object, path: Path, scales: Mapping[str, dict]) -> 
     # Category-dependent label field:
     #   pentatonic      -> caged_shape (C|A|G|E|D), starting_finger forbidden
     #   scale/arpeggio  -> starting_finger (1-4), caged_shape forbidden
-    #   chord           -> neither; the label comes from the scale's own
-    #                      'inversion' (see load_scales), both forbidden here
+    #   chord, voicing  -> neither; the label comes from the scale's own
+    #   arpeggio           'inversion' (see load_scales), both forbidden here
     caged_shape = raw.get("caged_shape")
     starting_finger = raw.get("starting_finger")
+    # None for every scale that isn't a voicing (see load_scales).
+    inversion = scales[scale_id]["inversion"]
     if category in CAGED_CATEGORIES:
         if "starting_finger" in raw:
             raise ConfigError(
@@ -395,22 +404,22 @@ def _validate_fingering(raw: object, path: Path, scales: Mapping[str, dict]) -> 
             )
         starting_finger = None
         display_label = f"{caged_shape} Shape"
-    elif category == "chord":
-        if "caged_shape" in raw:
-            raise ConfigError(
-                f"{path}: 'caged_shape' is forbidden for category 'chord'"
-            )
-        if "starting_finger" in raw:
-            raise ConfigError(
-                f"{path}: 'starting_finger' is forbidden for category "
-                f"'chord' (the inversion comes from the scale, not the form)"
-            )
+    elif inversion is not None:
+        for field in ("caged_shape", "starting_finger"):
+            if field in raw:
+                raise ConfigError(
+                    f"{path}: {field!r} is forbidden for scale {scale_id!r} "
+                    f"(the inversion comes from the scale, not the form)"
+                )
         caged_shape = None
         starting_finger = None
-        inversion = scales[scale_id]["inversion"]
-        voicing = MENU_GROUP_LABELS[scales[scale_id]["menu_group"]]
-        display_label = (f"{root_label} Root {voicing} "
-                         f"({ordinal(inversion)} Inversion)")
+        if category == "chord":
+            voicing = MENU_GROUP_LABELS[scales[scale_id]["menu_group"]]
+            display_label = (f"{root_label} Root {voicing} "
+                             f"({ordinal(inversion)} Inversion)")
+        else:
+            display_label = (f"{ordinal(inversion)} Inversion Form "
+                             f"({root_label}-root)")
     else:  # category in ("scale", "arpeggio")
         if "caged_shape" in raw:
             raise ConfigError(
@@ -463,12 +472,10 @@ def _validate_fingering(raw: object, path: Path, scales: Mapping[str, dict]) -> 
             f"(max {WINDOW_SIZE}): frets {min(all_frets)}..{max(all_frets)}"
         )
 
-    # Non-chord categories: root must sound at example_anchor, nothing below
-    # it (CAGED boxes exempt from the "nothing below" part). Chord
-    # categories: anchor string carries this inversion's bass note instead
-    # of the root, nothing below *that*.
-    if category == "chord":
-        inversion = scales[scale_id]["inversion"]
+    # Voicing scales: anchor string carries this inversion's bass note,
+    # nothing below it. Everything else: root must sound at example_anchor,
+    # nothing below it (CAGED boxes exempt from the "nothing below" part).
+    if inversion is not None:
         chord_intervals = scales[scale_id]["intervals"]
         expected_bass_interval = chord_intervals[inversion]
         example_root_pc = key_to_pc(EXAMPLE_KEY)

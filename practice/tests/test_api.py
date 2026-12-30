@@ -75,19 +75,26 @@ class IndexPageTests(TestCase):
             r'class="exercise-checkbox"\s+value="([^"]*)"[^>]*checked>'
             r'.*?class="exercise-name">([^<]*)</span>', html, re.S)
 
+    DROP_2_ARPEGGIOS = tuple(
+        f"{chord}_drop2_arpeggio" for chord in (
+            "major7", "minor7", "dominant7", "minor7b5", "diminished7"))
+
     def test_index_scale_and_arpeggio_items(self):
         """Exact Scales + Arpeggios checkboxes, in order: pentatonics share
         one, the four diatonic 7ths share one, the rest stand alone with
         the " Arpeggio" suffix dropped."""
         items = self.menu_items(self.client.get("/").content.decode())
-        non_chord = [(value, label) for value, label in items
-                     if not label.startswith("Drop ")]
+        # "Drop 2" appears under both headings; take only what precedes
+        # the Chord Inv. column.
+        chord_count = 2
+        non_chord = items[:-chord_count]
         self.assertEqual(non_chord, [
             (",".join(self.PENTATONIC), "Pentatonic Scales"),
             ("major_scale", "Major Scale"),
             ("natural_minor_scale", "Natural Minor Scale"),
             (",".join(self.DIATONIC_7), "Diatonic 7"),
             ("diminished7_arpeggio", "Diminished 7"),
+            (",".join(self.DROP_2_ARPEGGIOS), "Drop 2"),
         ])
 
     def test_index_covers_every_playable_scale_once(self):
@@ -123,6 +130,7 @@ class IndexPageTests(TestCase):
                 ids = section[start:section.index('"', start)].split(",")
                 expected = [s for s, spec in scales.items()
                             if spec["category"] == "chord"
+                            and spec["category"] == "chord"
                             and spec["menu_group"] == menu_group]
                 self.assertEqual(sorted(ids), sorted(expected))
 
@@ -187,6 +195,11 @@ class ValidRoundMixin:
             self.assertEqual(
                 data["display_label"],
                 f"{root_label} Root {voicing} ({theory.ordinal(inversion)} Inversion)")
+        elif "drop2" in data["form_id"]:
+            self.assertIsNone(data["caged_shape"])
+            self.assertIsNone(data["starting_finger"])
+            self.assertEqual(data["display_label"],
+                             "0th Inversion Form (D-root)")
         else:
             self.assertIsNone(data["caged_shape"])
             self.assertIsInstance(data["starting_finger"], int)

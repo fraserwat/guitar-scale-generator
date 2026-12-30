@@ -26,7 +26,7 @@ MENU_BUNDLES = {
 def _exercise_groups():
     """Group configured scales for the start-menu exercise picker.
 
-    One checkbox per label: a bundle name, a chord menu_group ("Drop 2")
+    One checkbox per label: a bundle name, a voicing menu_group ("Drop 2")
     or the scale's own name. Its value is the scale ids under that label,
     comma-joined. Formless scales are omitted.
     """
@@ -35,7 +35,7 @@ def _exercise_groups():
     for scale_id, spec in theory.load_scales().items():
         if scale_id not in playable:
             continue
-        if spec["category"] == "chord":
+        if spec["menu_group"]:
             label = theory.MENU_GROUP_LABELS[spec["menu_group"]]
         else:
             label = MENU_BUNDLES.get(

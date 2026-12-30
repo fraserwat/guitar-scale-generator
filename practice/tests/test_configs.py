@@ -94,8 +94,9 @@ VALID_CHORD_FORM = {
 # of each pentatonic scale, and the shipped Chord Inv. forms: all four
 # inversions of major7/minor7/dominant7/minor7b5/diminished7 on E-root,
 # A-root and D-root (drop 2), plus the same chord types and inversions as
-# drop 3 on E-root only.
-EXPECTED_FORM_COUNTS = {"scale": 12, "arpeggio": 30, "pentatonic": 10, "chord": 80}
+# drop 3 on E-root only. Plus the five D-root Drop 2 arpeggios (0th
+# inversion).
+EXPECTED_FORM_COUNTS = {"scale": 12, "arpeggio": 35, "pentatonic": 10, "chord": 80}
 EXPECTED_FORM_IDS = {
     "major7-chord-e-root-0th-inv",
     "major7-chord-e-root-1st-inv",
@@ -229,6 +230,11 @@ EXPECTED_FORM_IDS = {
     "minor7-arpeggio-e-root-4th-finger-form",
     "minor7b5-arpeggio-e-root-4th-finger-form",
     "diminished7-arpeggio-e-root-4th-finger-form",
+    "major7-drop2-arpeggio-d-root-0th-inv",
+    "minor7-drop2-arpeggio-d-root-0th-inv",
+    "dominant7-drop2-arpeggio-d-root-0th-inv",
+    "minor7b5-drop2-arpeggio-d-root-0th-inv",
+    "diminished7-drop2-arpeggio-d-root-0th-inv",
 }
 
 
@@ -247,9 +253,9 @@ def load_temp(*forms):
 
 
 class ShippedConfigTests(SimpleTestCase):
-    def test_132_configs_load_and_validate(self):
+    def test_137_configs_load_and_validate(self):
         fingerings = theory.load_fingerings()
-        self.assertEqual(len(fingerings), 132)
+        self.assertEqual(len(fingerings), 137)
 
     def test_drop3_forms_are_e_root_on_strings_e_d_g_b(self):
         """Drop 3 is E-root only, voiced on strings E-D-G-B with A and high
@@ -307,6 +313,7 @@ class ShippedConfigTests(SimpleTestCase):
         """3 E-root + 3 A-root finger forms for each of the major and
         natural minor scales + 5 seventh-chord arpeggios in 1st, 2nd and
         4th E-root finger forms plus 1st, 2nd and 4th A-root finger forms
+        + 5 D-root Drop 2 arpeggios
         + 2 pentatonic scales x 5 CAGED boxes."""
         counts = {}
         for form in theory.load_fingerings().values():
@@ -344,6 +351,9 @@ class ShippedConfigTests(SimpleTestCase):
                 self.assertEqual(len(shapes), len(set(shapes)), scale_id)
                 for shape in shapes:
                     self.assertIn(shape, theory.CAGED_SHAPES, scale_id)
+            elif category == "arpeggio" and "drop2" in scale_id:
+                self.assertEqual(anchor, "root_low_d", scale_id)
+                self.assertEqual(len(forms), 1, scale_id)
             elif category == "arpeggio":
                 self.assertIn(anchor, ("root_low_e", "root_low_a"), scale_id)
                 self.assertEqual(
@@ -399,6 +409,11 @@ class ShippedConfigTests(SimpleTestCase):
                     f"{root_label} Root {voicing} "
                     f"({theory.ordinal(inversion)} Inversion)",
                 )
+            elif "drop2" in form["id"]:
+                self.assertIsNone(form["caged_shape"])
+                self.assertIsNone(form["starting_finger"])
+                self.assertEqual(form["display_label"],
+                                 f"0th Inversion Form ({root_label}-root)")
             else:
                 self.assertIsNone(form["caged_shape"])
                 self.assertIn(form["starting_finger"], (1, 2, 3, 4))
@@ -407,6 +422,34 @@ class ShippedConfigTests(SimpleTestCase):
                     f"{theory.ordinal(form['starting_finger'])} Finger Form "
                     f"({root_label}-root)",
                 )
+
+    def test_drop2_arpeggios_match_the_source_tab(self):
+        """Source TAB is in F, moved up 4 frets to key A. The dominant 7
+        takes its low A on the D string in both directions."""
+        expected = {
+            "major7": ([7, 11], [9], [9, 10], [9, 12]),
+            "dominant7": ([7, 11], [9], [8, 10], [9, 12]),
+            "minor7": ([7, 10], [9], [8, 10], [8, 12]),
+            "minor7b5": ([7, 10], [8], [8, 10], [8, 11]),
+            "diminished7": ([7, 10], [8], [7, 10], [8, 11]),
+        }
+        fingerings = theory.load_fingerings()
+        for chord, (d, g, b, e) in expected.items():
+            with self.subTest(chord=chord):
+                form = fingerings[f"{chord}-drop2-arpeggio-d-root-0th-inv"]
+                self.assertEqual(form["tab"], {
+                    "E": [], "A": [], "D": d, "G": g, "B": b, "e": e})
+
+    def test_drop2_arpeggios_contain_their_drop2_chord(self):
+        fingerings = theory.load_fingerings()
+        for chord in ("major7", "dominant7", "minor7", "minor7b5",
+                      "diminished7"):
+            with self.subTest(chord=chord):
+                arpeggio = fingerings[f"{chord}-drop2-arpeggio-d-root-0th-inv"]
+                shape = fingerings[f"{chord}-chord-d-root-0th-inv"]
+                for string, frets in shape["tab"].items():
+                    self.assertLessEqual(set(frets),
+                                         set(arpeggio["tab"][string]))
 
     def test_offsets_derived_from_tab(self):
         """offset = authored fret - example-key anchor fret (A -> 5 on the
@@ -631,6 +674,38 @@ class ValidTempConfigTests(SimpleTestCase):
         fingerings = load_temp(root_position)
         form = fingerings["test-chord-form-0th"]
         self.assertEqual(form["display_label"], "E Root Drop 2 (0th Inversion)")
+
+
+class VoicingArpeggioConfigTests(SimpleTestCase):
+    """Arpeggio scales may carry inversion + menu_group, but only as a pair."""
+
+    SCALE = {"name": "X Arpeggio", "intervals": [0, 4, 7, 11],
+             "category": "arpeggio"}
+
+    def load(self, **extra):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scales.yaml"
+            path.write_text(yaml.safe_dump({"x": {**self.SCALE, **extra}}))
+            return theory.load_scales(path)
+
+    def test_pair_accepted(self):
+        scale = self.load(inversion=0, menu_group="drop_2")["x"]
+        self.assertEqual((scale["inversion"], scale["menu_group"]),
+                         (0, "drop_2"))
+
+    def test_half_a_pair_rejected(self):
+        for extra in ({"inversion": 0}, {"menu_group": "drop_2"}):
+            with self.subTest(extra=extra):
+                with self.assertRaises(theory.ConfigError):
+                    self.load(**extra)
+
+    def test_starting_finger_rejected(self):
+        form = dict(
+            theory.load_fingerings()["major7-drop2-arpeggio-d-root-0th-inv"])
+        raw = {k: form[k] for k in ("id", "scale", "name", "anchor", "tab")}
+        raw.update(example_key="A", starting_finger=1)
+        with self.assertRaisesMessage(theory.ConfigError, "starting_finger"):
+            load_temp(raw)
 
 
 class BrokenConfigTests(SimpleTestCase):

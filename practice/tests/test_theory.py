@@ -34,7 +34,7 @@ EXPECTED_ROOT_FRETS_LOW_G = {
     "F#": 11, "G": 12, "G#": 1, "A": 2, "A#": 3, "B": 4,
 }
 
-# All 11 shipped scales: id -> (name, intervals, category).
+# All 16 shipped non-chord scales: id -> (name, intervals, category).
 EXPECTED_SCALES = {
     "major_pentatonic": ("Major Pentatonic", [0, 2, 4, 7, 9], "pentatonic"),
     "minor_pentatonic": ("Minor Pentatonic", [0, 3, 5, 7, 10], "pentatonic"),
@@ -46,6 +46,16 @@ EXPECTED_SCALES = {
     "minor7b5_arpeggio":
         ("Minor 7b5 Arpeggio", [0, 3, 6, 10], "arpeggio"),
     "diminished7_arpeggio":
+        ("Diminished 7 Arpeggio", [0, 3, 6, 9], "arpeggio"),
+    "major7_drop2_arpeggio":
+        ("Major 7 Arpeggio", [0, 4, 7, 11], "arpeggio"),
+    "minor7_drop2_arpeggio":
+        ("Minor 7 Arpeggio", [0, 3, 7, 10], "arpeggio"),
+    "dominant7_drop2_arpeggio":
+        ("Dominant 7 Arpeggio", [0, 4, 7, 10], "arpeggio"),
+    "minor7b5_drop2_arpeggio":
+        ("Minor 7b5 Arpeggio", [0, 3, 6, 10], "arpeggio"),
+    "diminished7_drop2_arpeggio":
         ("Diminished 7 Arpeggio", [0, 3, 6, 9], "arpeggio"),
     "major_scale": ("Major Scale", [0, 2, 4, 5, 7, 9, 11], "scale"),
     "natural_minor_scale":
@@ -503,7 +513,7 @@ class ResolveFormExhaustiveTests(SimpleTestCase):
     def test_every_form_every_key(self):
         fingerings = theory.load_fingerings()
         scales = theory.load_scales()
-        self.assertEqual(len(fingerings), 132)
+        self.assertEqual(len(fingerings), 137)
         for form_id, form in fingerings.items():
             intervals = set(scales[form["scale"]]["intervals"])
             all_offsets = [o for offs in form["offsets"].values() for o in offs]
