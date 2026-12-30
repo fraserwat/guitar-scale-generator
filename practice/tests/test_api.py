@@ -59,9 +59,7 @@ class IndexPageTests(TestCase):
 
     @staticmethod
     def playable_scale_ids():
-        """Scale ids with >= 1 loaded fingering form — the only ones the
-        exercise picker offers (major/minor arpeggio are config-defined
-        but have no shipped fingering forms)."""
+        """Scale ids with at least one form, i.e. those the picker offers."""
         return {form["scale"] for form in theory.load_fingerings().values()}
 
     PENTATONIC = ("major_pentatonic", "minor_pentatonic")
@@ -75,19 +73,23 @@ class IndexPageTests(TestCase):
             r'class="exercise-checkbox"\s+value="([^"]*)"[^>]*checked>'
             r'.*?class="exercise-name">([^<]*)</span>', html, re.S)
 
+    DROP_2_ARPEGGIOS = tuple(
+        f"{chord}_drop2_arpeggio" for chord in (
+            "major7", "minor7", "dominant7", "minor7b5", "diminished7"))
+
     def test_index_scale_and_arpeggio_items(self):
-        """Exact Scales + Arpeggios checkboxes, in order: pentatonics share
-        one, the four diatonic 7ths share one, the rest stand alone with
-        the " Arpeggio" suffix dropped."""
+        """Exact Scales + Arpeggios checkboxes, in order."""
         items = self.menu_items(self.client.get("/").content.decode())
-        non_chord = [(value, label) for value, label in items
-                     if not label.startswith("Drop ")]
+        # "Drop 2" is under both headings; drop the Chord Inv. ones.
+        chord_count = 2
+        non_chord = items[:-chord_count]
         self.assertEqual(non_chord, [
             (",".join(self.PENTATONIC), "Pentatonic Scales"),
             ("major_scale", "Major Scale"),
             ("natural_minor_scale", "Natural Minor Scale"),
             (",".join(self.DIATONIC_7), "Diatonic 7"),
             ("diminished7_arpeggio", "Diminished 7"),
+            (",".join(self.DROP_2_ARPEGGIOS), "Drop 2"),
         ])
 
     def test_index_covers_every_playable_scale_once(self):
@@ -103,10 +105,7 @@ class IndexPageTests(TestCase):
         self.assertEqual(order, sorted(order))
 
     def test_index_chord_scales_bundled_by_menu_group(self):
-        """Chord Inv. has one checkbox per menu_group ("Drop 2", "Drop 3"),
-        not one per chord type/inversion; each value is every scale id in
-        that group, comma-joined — exactly what /api/round/?scales= already
-        accepts."""
+        """One checkbox per menu_group, valued with that group's scale ids."""
         html = self.client.get("/").content.decode()
         chord_inv_at = html.index(">Chord Inv.</button>")
         section_end = html.index('id="start-wrap"', chord_inv_at)
@@ -123,6 +122,7 @@ class IndexPageTests(TestCase):
                 ids = section[start:section.index('"', start)].split(",")
                 expected = [s for s, spec in scales.items()
                             if spec["category"] == "chord"
+                            and spec["category"] == "chord"
                             and spec["menu_group"] == menu_group]
                 self.assertEqual(sorted(ids), sorted(expected))
 
@@ -164,8 +164,6 @@ class ValidRoundMixin:
         form = fingerings[data["form_id"]]
         self.assertEqual(data["scale"], scales[form["scale"]]["name"])
 
-        # Category + display label + XOR-populated caged_shape /
-        # starting_finger, consistent with the config.
         self.assertIn(data["category"], theory.CATEGORIES)
         self.assertEqual(data["category"], form["category"])
         self.assertEqual(data["display_label"], form["display_label"])
@@ -187,6 +185,11 @@ class ValidRoundMixin:
             self.assertEqual(
                 data["display_label"],
                 f"{root_label} Root {voicing} ({theory.ordinal(inversion)} Inversion)")
+        elif "drop2" in data["form_id"]:
+            self.assertIsNone(data["caged_shape"])
+            self.assertIsNone(data["starting_finger"])
+            self.assertEqual(data["display_label"],
+                             "0th Inversion Form (D-root)")
         else:
             self.assertIsNone(data["caged_shape"])
             self.assertIsInstance(data["starting_finger"], int)
@@ -198,8 +201,7 @@ class ValidRoundMixin:
                 f"{theory.ordinal(data['starting_finger'])} Finger Form "
                 f"({root_label}-root)")
 
-        # window_start = the resolved form's lowest fret, in [1, 12]
-        # (octave normalisation).
+        # window_start is the lowest fret after octave normalisation.
         self.assertGreaterEqual(data["window_start"], 1)
         self.assertLessEqual(data["window_start"], 12)
 
@@ -215,9 +217,8 @@ class ValidRoundMixin:
             self.assertIsInstance(note["is_root"], bool)
             self.assertIn(note["string"], (1, 2, 3, 4, 5, 6))
             self.assertGreaterEqual(note["fret"], 1)
-            # Spelling follows the served key: sharp chromatic names for
-            # sharp/natural keys, diatonic flat spelling for flat keys —
-            # either way the name must denote the note's pitch class.
+            # Sharp names for sharp/natural keys, diatonic flats for flat
+            # keys; either must match the pitch class.
             self.assertEqual(note["pitch_class"],
                              theory.note_name_to_pc(note["note_name"]))
             if data["key"] in theory.FLAT_KEYS:
@@ -242,9 +243,8 @@ class RoundApiTests(ValidRoundMixin, TestCase):
         self.assert_valid_round(resp.json())
 
     def test_round_randomisation_stays_in_domain(self):
-        # Coupon-collector draw count. The rarest form is drawn with
-        # probability 1 / (parents * largest parent), so 40 expected hits for
-        # it keeps P(never drawn) negligible as shipped content grows.
+        # Coupon collector: 40 expected hits for the rarest form keeps
+        # P(never drawn) negligible.
         parent_sizes = Counter(
             views.PARENT_BY_CATEGORY[form["category"]]
             for form in theory.load_fingerings().values())
@@ -263,8 +263,7 @@ class RoundApiTests(ValidRoundMixin, TestCase):
             seen["categories"].add(data["category"])
         self.assertEqual(seen["categories"],
                          {"scale", "arpeggio", "pentatonic", "chord"})
-        # Chord Inv. rounds carry a null direction instead of Ascending/
-        # Descending — both still show up alongside it.
+        # Chord rounds have a null direction.
         self.assertEqual(seen["directions"], {"Ascending", "Descending", None})
         self.assertEqual(seen["forms"], set(theory.load_fingerings()))
         self.assertGreaterEqual(len(seen["keys"]), 5)
@@ -286,12 +285,7 @@ class RoundApiTests(ValidRoundMixin, TestCase):
         self.assertEqual(resp.status_code, 405)
 
 
-# A minimal valid chord-category form (major7, 1st inversion, E-root
-# anchor — same shape as VALID_CHORD_FORM in test_configs.py, but built
-# fresh here rather than imported to keep the two test modules independent).
-# No chord fingerings ship yet (pilot content pending), so these tests
-# patch theory.load_fingerings() to exercise the category=="chord" branch
-# of api_round ahead of real content landing.
+# Synthetic chord form, independent of the shipped configs.
 _CHORD_FORM_RAW = {
     "id": "test-chord-form",
     "scale": "major7_chord_1st_inv",
@@ -304,8 +298,7 @@ _CHORD_FORM_RAW = {
 }
 
 
-# Captured once, before any test patches theory.load_fingerings — the
-# side_effect below must not call the (possibly-patched) function itself.
+# Captured before any patching, so the side_effect can't call itself.
 _BASE_FINGERINGS = dict(theory.load_fingerings())
 _CHORD_FORM = theory._validate_fingering(
     dict(_CHORD_FORM_RAW), theory.FINGERINGS_DIR / "fake.yaml",
@@ -370,10 +363,8 @@ class PickFormIdTests(SimpleTestCase):
         return form_id, offered
 
     def test_every_parent_subset_reaches_each_form_exactly_once(self):
-        """Every non-empty set of parents (as ?scales= can narrow to) walks
-        its full (parent, index) grid. Cell (i, j) must draw the j-th form of
-        the i-th parent, so the cells cover the pool with no gaps or
-        repeats."""
+        """Each non-empty parent set walks its full (parent, index) grid:
+        no gaps or repeats."""
         parents = sorted(self.by_parent)
         subsets = [subset for size in range(1, len(parents) + 1)
                    for subset in itertools.combinations(parents, size)]
@@ -389,9 +380,8 @@ class PickFormIdTests(SimpleTestCase):
                             offered, [parent_pools, self.by_parent[parent]])
 
     def test_full_pool_parents_are_equally_likely(self):
-        """Seeded draws over the whole pool (the everything-ticked case):
-        each parent ~1/3, and each form ~1/(3 * parent size). The old
-        form-uniform draw gave chord forms ~1/107; this catches that."""
+        """Seeded draws over the whole pool: each parent ~1/3, each form
+        ~1/(3 * parent size)."""
         rng = random.Random(20261011)
         form_ids = list(self.fingerings)
         draws = 60000
@@ -428,12 +418,7 @@ class PickerParentTests(SimpleTestCase):
 
 
 class RoundKeySpellingTests(TestCase):
-    """The 50% flat/sharp presentation of accidental keys.
-
-    api_round draws random.choice(KEYS) then, for accidental roots only,
-    random.random() < 0.5 flips to the flat spelling. Both draws are
-    mocked to pin each branch deterministically for every accidental key.
-    """
+    """The 50% flat spelling of accidental keys, with both draws mocked."""
 
     @staticmethod
     def pinned_choice(chosen_key, form_id=None):
@@ -554,9 +539,7 @@ class RoundFilterTests(ValidRoundMixin, TestCase):
                          self.forms_of("major_scale", "minor7_arpeggio"))
 
     def test_filter_each_scale_id_individually(self):
-        """Every playable scale id serves its rounds; a config-defined but
-        form-less id (major/minor arpeggio have no shipped forms) is a 400 —
-        never a 500 from an empty random pool."""
+        """Playable ids serve rounds; formless ids are a 400, never a 500."""
         playable = {form["scale"]
                     for form in theory.load_fingerings().values()}
         for scale_id, spec in theory.load_scales().items():

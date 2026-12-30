@@ -1,18 +1,12 @@
-# Scale definitions: scale id -> display name + intervals (semitones from
-# root) + category.
+# scale id -> name, intervals (semitones from root), category.
 #
-# category drives the fingering-form label language:
-#   pentatonic        -> CAGED shapes  ("E Shape"), `caged_shape` required
-#   scale | arpeggio  -> finger forms  ("2nd Finger Form"),
-#                        `starting_finger` required (the arpeggio forms are
-#                        derived from the same-finger scale forms)
-#   chord             -> inversion labels ("E Root Drop 2 (1st Inversion)");
-#                        needs `inversion` (0-3) and `menu_group`
-#                        (drop_2 | drop_3); one entry per (chord type,
-#                        inversion, voicing), separate from arpeggios
+#   pentatonic       forms need `caged_shape`
+#   scale, arpeggio  forms need `starting_finger`
+#   chord            scale needs `inversion` (0-3) and `menu_group`
+#                    (drop_2 | drop_3); one entry per type/inversion/voicing
 #
-# Adding a new scale is just a new entry here (plus fingering configs that
-# reference it in configs/fingerings/).
+# An arpeggio built around a chord voicing takes `inversion` and `menu_group`
+# too, and its forms have no `starting_finger`.
 major_pentatonic:
   name: "Major Pentatonic"
   intervals: [0, 2, 4, 7, 9]
@@ -49,6 +43,37 @@ diminished7_arpeggio:
   name: "Diminished 7 Arpeggio"
   intervals: [0, 3, 6, 9]
   category: arpeggio
+# Drop 2 arpeggios, around the D-root Drop 2 chords.
+major7_drop2_arpeggio:
+  name: "Major 7 Arpeggio"
+  intervals: [0, 4, 7, 11]
+  category: arpeggio
+  inversion: 0
+  menu_group: drop_2
+minor7_drop2_arpeggio:
+  name: "Minor 7 Arpeggio"
+  intervals: [0, 3, 7, 10]
+  category: arpeggio
+  inversion: 0
+  menu_group: drop_2
+dominant7_drop2_arpeggio:
+  name: "Dominant 7 Arpeggio"
+  intervals: [0, 4, 7, 10]
+  category: arpeggio
+  inversion: 0
+  menu_group: drop_2
+minor7b5_drop2_arpeggio:
+  name: "Minor 7b5 Arpeggio"
+  intervals: [0, 3, 6, 10]
+  category: arpeggio
+  inversion: 0
+  menu_group: drop_2
+diminished7_drop2_arpeggio:
+  name: "Diminished 7 Arpeggio"
+  intervals: [0, 3, 6, 9]
+  category: arpeggio
+  inversion: 0
+  menu_group: drop_2
 major_scale:
   name: "Major Scale"
   intervals: [0, 2, 4, 5, 7, 9, 11]
@@ -58,8 +83,7 @@ natural_minor_scale:
   intervals: [0, 2, 3, 5, 7, 8, 10]
   category: scale
 
-# Chord Inv. — Drop 2 (major7 / minor7 / dominant7 / minor7b5 / diminished7).
-# Every inversion here is a drop 2 voicing; see the Drop 3 block below.
+# Chord Inv. — Drop 2
 major7_chord_0th_inv:
   name: "Major 7 Chord"
   intervals: [0, 4, 7, 11]
@@ -182,7 +206,7 @@ diminished7_chord_3rd_inv:
   inversion: 3
   menu_group: drop_2
 
-# Chord Inv. — Drop 3 (E-root only; strings E-D-G-B, see configs/fingerings/chords/).
+# Chord Inv. — Drop 3 (E-root only; strings E-D-G-B).
 major7_drop3_chord_0th_inv:
   name: "Major 7 Chord"
   intervals: [0, 4, 7, 11]

@@ -30,7 +30,7 @@ starting_finger: 4                # int 1-4 — REQUIRED iff the scale's
                                   # category is "scale" or "arpeggio"
                                   # (arpeggio forms are derived from the
                                   # same-finger scale forms); FORBIDDEN for
-                                  # pentatonic and chord
+                                  # pentatonic, chord and voicing arpeggios
 caged_shape: E                    # C|A|G|E|D — REQUIRED iff the category is
                                   # pentatonic; FORBIDDEN otherwise
                                   # (chord-category forms need neither field
@@ -72,6 +72,12 @@ drop 2 is `major7_chord_0th_inv` .. `major7_chord_3rd_inv`, drop 3 is
 `major7_drop3_chord_0th_inv` .. `major7_drop3_chord_3rd_inv` (E-root only). A
 chord fingering form just references one of those scales via `scale:` — it
 carries neither `starting_finger` nor `caged_shape`.
+
+An arpeggio scale built around a chord voicing (`major7_drop2_arpeggio`)
+takes the same `inversion` and `menu_group` pair. Its forms carry no
+`starting_finger`, are labelled `"0th Inversion Form (D-root)"`, get their own
+"Drop 2" checkbox under Arpeggios, and follow the chord bass-note rule below.
+They still play Ascending or Descending like any arpeggio.
 
 ## Authoring rules (enforced as hard errors at load time)
 

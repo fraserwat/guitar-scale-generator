@@ -1,22 +1,10 @@
-"""Music theory engine for ScaleRunner, the guitar scale practice game.
+"""Music theory engine for ScaleRunner.
 
-Scales and fingering forms are config-driven:
-  * practice/configs/scales.yaml        — scale id -> {name, intervals}
-  * practice/configs/fingerings/*.yaml  — one fingering form per file
-
-Each fingering form is a hand-authored TAB written in the fixed example key
-(EXAMPLE_KEY): convention — which frets a form actually uses — is empirical
-knowledge that interval math can't derive, so the TAB is the source of truth
-and the theory here acts as a validator. The loader converts the TAB to
-anchor-relative offsets once, at load time; everything downstream (transposing
-to a key, the neck diagram, the rendered TAB) derives from that.
-
-Configs are validated aggressively at load time (hand-authored TABs can
-contain typos), and loading fails loudly with an error naming the offending
-file, string, and fret.
-
-Only the config loading touches the filesystem; everything else is pure and
-unit-testable. No Django imports here.
+Scales (configs/scales.yaml) and fingering forms (configs/fingerings/) are
+config-driven. Each form is a hand-authored TAB in EXAMPLE_KEY: which frets a
+form uses is playing convention that interval math can't derive, so the TAB is
+the source of truth and the theory here validates it. Loading fails loudly,
+naming the file, string and fret. No Django imports.
 """
 
 from collections.abc import Mapping
@@ -31,24 +19,19 @@ CONFIG_DIR = Path(__file__).resolve().parent / "configs"
 SCALES_FILE = CONFIG_DIR / "scales.yaml"
 FINGERINGS_DIR = CONFIG_DIR / "fingerings"
 
-# Canonical (sharp-spelled) chromatic note names, one per pitch class.
-# Sharp-spelled and natural keys display these names; flat-spelled keys get
-# proper per-key diatonic spelling instead (see spell_scale / resolve_form).
+# One name per pitch class. Flat keys are spelled diatonically instead
+# (see spell_scale).
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 KEYS = list(NOTE_NAMES)  # all 12 pitch classes, named with sharps
 
-# The 5 accidental (black-key) roots and their flat enharmonic spellings.
 SHARP_TO_FLAT = {"C#": "Db", "D#": "Eb", "F#": "Gb", "G#": "Ab", "A#": "Bb"}
 FLAT_TO_SHARP = {flat: sharp for sharp, flat in SHARP_TO_FLAT.items()}
 FLAT_KEYS = list(SHARP_TO_FLAT.values())
 
-# Every key spelling the app accepts: 12 sharp-spelled + 5 flat-spelled.
 VALID_KEYS = KEYS + FLAT_KEYS
 
-# Diatonic spelling machinery: the 7 letters, their natural pitch classes,
-# and how many letter steps above the root letter each semitone interval
-# sits (any kind of third = 2 letter steps, etc.; the tritone (6) is
+# Letter steps above the root letter per semitone interval (the tritone is
 # spelled as a diminished fifth).
 LETTERS = "CDEFGAB"
 NATURAL_PCS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -69,16 +52,11 @@ STANDARD_TUNING = {
     1: 4,   # E
 }
 
-# Number of fret positions shown in the display window.
 WINDOW_SIZE = 6
 
-# Sane upper bound on a loadable form id's length.
 FORM_ID_MAX_LENGTH = 64
 
-# Anchor strategy -> the string carrying the root that transposition anchors
-# on. Each strategy maps a key to the fret of its root on that string;
-# everything downstream (offset resolution, window computation, rendering)
-# is strategy-agnostic.
+# Anchor strategy -> string whose root fret transposition anchors on.
 ANCHOR_ROOT_STRINGS = {
     "root_low_e": 6,
     "root_low_a": 5,
@@ -87,35 +65,27 @@ ANCHOR_ROOT_STRINGS = {
 }
 ANCHOR_STRATEGIES = tuple(ANCHOR_ROOT_STRINGS)
 
-# All TABs are authored in this one key (root = low E fret 5). A single fixed
-# key keeps hand-authored configs directly comparable and the loader trivial.
+# All TABs are authored in this key.
 EXAMPLE_KEY = "A"
 
 # TAB string labels (standard tuning, low E to high e) -> string numbers.
 TAB_STRINGS = {"E": 6, "A": 5, "D": 4, "G": 3, "B": 2, "e": 1}
 
-# Semitones of each open string ABOVE the open low E — absolute pitch, not
-# pitch class. Used to reject notes that sound below the low root:
-# scale/arpeggio finger forms "start on the root" and never play below it
-# (pentatonic CAGED boxes are exempt — they span the whole position).
+# Semitones of each open string above low E (absolute pitch), for finding
+# the lowest note.
 STRING_BASE_SEMITONES = {6: 0, 5: 5, 4: 10, 3: 15, 2: 19, 1: 24}
 
-# Scale categories drive the fingering-form label language:
-#   pentatonic forms      -> CAGED shapes ("E Shape")
-#   scale/arpeggio forms  -> finger forms ("2nd Finger Form"; the arpeggio
-#                            forms are derived from the same-finger scale
-#                            forms, so they share the finger-form language)
-#   chord forms            -> inversion labels ("E Root Drop 2 (1st Inversion)");
-#                            a chord-category scale carries one specific
-#                            inversion (0 = root position), unlike arpeggio
-#                            scales which are always root position
+# Category drives the label:
+#   pentatonic     -> "E Shape"
+#   scale/arpeggio -> "2nd Finger Form (E-root)"
+#   chord          -> "E Root Drop 2 (1st Inversion)"
+# Arpeggios built around a chord voicing carry `inversion` + `menu_group`
+# like chords, and label as "0th Inversion Form (D-root)".
 CATEGORIES = ("pentatonic", "arpeggio", "scale", "chord")
 CAGED_CATEGORIES = ("pentatonic",)
 CAGED_SHAPES = ("C", "A", "G", "E", "D")
 
-# Chord-category scales pick which menu row ("Drop 2" vs "Drop 3") they're
-# offered under on the start screen. The row name also tags the chord's
-# display label, so the two voicings of one root and inversion read apart.
+# Start-menu row names for voicing scales, also used in chord labels.
 MENU_GROUP_LABELS = {"drop_2": "Drop 2", "drop_3": "Drop 3"}
 MENU_GROUPS = tuple(MENU_GROUP_LABELS)
 
@@ -250,8 +220,7 @@ def anchor_fret(key: str, anchor: str = "root_low_e") -> int:
 def load_scales(path: str | Path | None = None) -> Mapping[str, dict]:
     """Load and validate scales.yaml.
 
-    Returns a read-only {scale_id: {name, intervals, category}} mapping.
-    (The result is cached and shared between callers — hence read-only.)
+    Returns a read-only (cached, shared) {scale_id: spec} mapping.
     """
     path = Path(path) if path else SCALES_FILE
     with open(path, encoding="utf-8") as fh:
@@ -283,37 +252,37 @@ def load_scales(path: str | Path | None = None) -> Mapping[str, dict]:
                 f"{CATEGORIES}, got {category!r}"
             )
 
-        # Chord-category scales carry two extra fields that fingering forms
-        # of that scale read: which chord tone is the bass note (inversion,
-        # 0 = root position up to 3 = the highest of a 4-note chord) and
-        # which menu row it belongs to. Both are forbidden elsewhere so a
-        # stray field on the wrong category fails loudly rather than being
-        # silently ignored.
+        # `inversion` and `menu_group`: required for chords, optional as a
+        # pair for arpeggios, forbidden elsewhere.
         inversion = spec.get("inversion")
         menu_group = spec.get("menu_group")
-        if category == "chord":
+        voiced = category == "chord" or (
+            category == "arpeggio"
+            and ("inversion" in spec or "menu_group" in spec)
+        )
+        if voiced:
             if not isinstance(inversion, int) or not 0 <= inversion <= len(intervals) - 1:
                 raise ConfigError(
                     f"{path}: scale {scale_id!r} 'inversion' is required for "
-                    f"category 'chord' and must be an int 0-{len(intervals) - 1} "
+                    f"category {category!r} and must be an int 0-{len(intervals) - 1} "
                     f"(one of the chord's own intervals), got {inversion!r}"
                 )
             if menu_group not in MENU_GROUPS:
                 raise ConfigError(
                     f"{path}: scale {scale_id!r} 'menu_group' is required for "
-                    f"category 'chord' and must be one of {MENU_GROUPS}, "
+                    f"category {category!r} and must be one of {MENU_GROUPS}, "
                     f"got {menu_group!r}"
                 )
         else:
             if "inversion" in spec:
                 raise ConfigError(
                     f"{path}: scale {scale_id!r} 'inversion' is forbidden for "
-                    f"category {category!r} (only 'chord' scales have inversions)"
+                    f"category {category!r} (only 'chord' and 'arpeggio' scales have inversions)"
                 )
             if "menu_group" in spec:
                 raise ConfigError(
                     f"{path}: scale {scale_id!r} 'menu_group' is forbidden for "
-                    f"category {category!r} (only 'chord' scales have a menu_group)"
+                    f"category {category!r} (only 'chord' and 'arpeggio' scales have a menu_group)"
                 )
 
         scales[scale_id] = {
@@ -375,13 +344,10 @@ def _validate_fingering(raw: object, path: Path, scales: Mapping[str, dict]) -> 
     root_string = ANCHOR_ROOT_STRINGS[raw["anchor"]]
     root_label = next(l for l, s in TAB_STRINGS.items() if s == root_string)
 
-    # Category-dependent label field:
-    #   pentatonic      -> caged_shape (C|A|G|E|D), starting_finger forbidden
-    #   scale/arpeggio  -> starting_finger (1-4), caged_shape forbidden
-    #   chord           -> neither; the label comes from the scale's own
-    #                      'inversion' (see load_scales), both forbidden here
     caged_shape = raw.get("caged_shape")
     starting_finger = raw.get("starting_finger")
+    # None unless the scale is a voicing.
+    inversion = scales[scale_id]["inversion"]
     if category in CAGED_CATEGORIES:
         if "starting_finger" in raw:
             raise ConfigError(
@@ -395,22 +361,22 @@ def _validate_fingering(raw: object, path: Path, scales: Mapping[str, dict]) -> 
             )
         starting_finger = None
         display_label = f"{caged_shape} Shape"
-    elif category == "chord":
-        if "caged_shape" in raw:
-            raise ConfigError(
-                f"{path}: 'caged_shape' is forbidden for category 'chord'"
-            )
-        if "starting_finger" in raw:
-            raise ConfigError(
-                f"{path}: 'starting_finger' is forbidden for category "
-                f"'chord' (the inversion comes from the scale, not the form)"
-            )
+    elif inversion is not None:
+        for field in ("caged_shape", "starting_finger"):
+            if field in raw:
+                raise ConfigError(
+                    f"{path}: {field!r} is forbidden for scale {scale_id!r} "
+                    f"(the inversion comes from the scale, not the form)"
+                )
         caged_shape = None
         starting_finger = None
-        inversion = scales[scale_id]["inversion"]
-        voicing = MENU_GROUP_LABELS[scales[scale_id]["menu_group"]]
-        display_label = (f"{root_label} Root {voicing} "
-                         f"({ordinal(inversion)} Inversion)")
+        if category == "chord":
+            voicing = MENU_GROUP_LABELS[scales[scale_id]["menu_group"]]
+            display_label = (f"{root_label} Root {voicing} "
+                             f"({ordinal(inversion)} Inversion)")
+        else:
+            display_label = (f"{ordinal(inversion)} Inversion Form "
+                             f"({root_label}-root)")
     else:  # category in ("scale", "arpeggio")
         if "caged_shape" in raw:
             raise ConfigError(
@@ -463,12 +429,9 @@ def _validate_fingering(raw: object, path: Path, scales: Mapping[str, dict]) -> 
             f"(max {WINDOW_SIZE}): frets {min(all_frets)}..{max(all_frets)}"
         )
 
-    # Non-chord categories: root must sound at example_anchor, nothing below
-    # it (CAGED boxes exempt from the "nothing below" part). Chord
-    # categories: anchor string carries this inversion's bass note instead
-    # of the root, nothing below *that*.
-    if category == "chord":
-        inversion = scales[scale_id]["inversion"]
+    # Voicing: lowest note is this inversion's bass, on the anchor string.
+    # Otherwise: root on the anchor string, and (except CAGED) nothing below.
+    if inversion is not None:
         chord_intervals = scales[scale_id]["intervals"]
         expected_bass_interval = chord_intervals[inversion]
         example_root_pc = key_to_pc(EXAMPLE_KEY)
@@ -514,10 +477,8 @@ def _validate_fingering(raw: object, path: Path, scales: Mapping[str, dict]) -> 
                     f"forms never play below the root"
                 )
 
-    # Musical validation in the example key: every declared note must belong
-    # to the scale. TAB_STRINGS iterates low E -> high e, so validation
-    # errors report low-string problems first (matching how guitarists read
-    # the shapes).
+    # Every note must be in the scale. TAB_STRINGS order reports low strings
+    # first.
     root_pc = key_to_pc(EXAMPLE_KEY)
     interval_set = set(scales[scale_id]["intervals"])
     covered = set()
@@ -533,8 +494,7 @@ def _validate_fingering(raw: object, path: Path, scales: Mapping[str, dict]) -> 
                 )
             covered.add(interval)
 
-    # Completeness: every interval of the scale must appear at least once
-    # somewhere in the form.
+    # Every interval of the scale must appear.
     missing_intervals = sorted(interval_set - covered)
     if missing_intervals:
         raise ConfigError(
@@ -553,9 +513,7 @@ def _validate_fingering(raw: object, path: Path, scales: Mapping[str, dict]) -> 
         "starting_finger": starting_finger,
         "anchor": raw["anchor"],
         "tab": {label: sorted(frets) for label, frets in tab.items()},
-        # Anchor-relative offsets derived from the TAB; everything downstream
-        # (resolve_form, the diagrams) consumes these. Pre-sorted so
-        # resolve_form can iterate without re-sorting.
+        # Anchor-relative, pre-sorted for resolve_form.
         "offsets": {
             TAB_STRINGS[label]: sorted(f - example_anchor for f in frets)
             for label, frets in tab.items()
@@ -570,10 +528,8 @@ def load_fingerings(
 ) -> Mapping[str, dict]:
     """Load and validate every fingering config.
 
-    Returns a read-only {form_id: form} mapping — cached and shared between
-    callers, so treat the contents as immutable.
-    Raises ConfigError (loudly, at first use) if any file is invalid;
-    exceptions are not cached, so every call retries a failed load.
+    Returns a read-only (cached, shared) {form_id: form} mapping. Raises
+    ConfigError on any invalid file; failures are not cached.
     """
     dir_path = Path(dir_path) if dir_path else FINGERINGS_DIR
     scales = load_scales(scales_path)
@@ -607,22 +563,9 @@ def resolve_form(
 ) -> tuple[int, list[Note]]:
     """Resolve a fingering form in a key to absolute fretboard positions.
 
-    Returns (window_start, notes) where notes is a list of dicts:
-        {string: 1-6, fret: n, pitch_class: pc, note_name: str, is_root: bool}
-    ordered low string (6) to high string (1), then by fret.
-
-    The display window covers frets window_start .. window_start + 5.
-    is_root is True iff the note's interval from the key's root is 0.
-
-    Note spelling follows the key: sharp-spelled and natural keys use the
-    canonical sharp chromatic names; flat-spelled keys (Db, Eb, Gb, Ab, Bb)
-    spell the whole scale diatonically in flats (e.g. Gb major is
-    Gb Ab Bb Cb Db Eb F — including Cb, never B).
-
-    Octave normalisation: the whole form (all strings together) is shifted
-    by whole octaves until its lowest fret lands in [1, 12] — the lowest
-    octave where every fret is >= 1. Open strings (fret 0) never occur, and
-    shapes with high offsets render low on the neck instead of past fret 12.
+    Returns (window_start, notes), notes ordered low string to high, then by
+    fret. Flat keys are spelled diatonically in flats (Gb major has Cb, not
+    B). The whole form shifts by octaves until its lowest fret is in [1, 12].
     """
     fingerings = load_fingerings(dir_path, scales_path)
     if form_id not in fingerings:
@@ -633,10 +576,7 @@ def resolve_form(
     root_pc = key_to_pc(key)
     anchor = anchor_fret(key, form["anchor"])
 
-    # Per-key spelling: flat keys get a diatonic pc -> name map built from
-    # the scale's intervals. The map is total — the loader rejects any form
-    # note outside its scale — so a KeyError here means a validator bug and
-    # should surface, not be papered over.
+    # Every form note is in its scale, so a KeyError here is a validator bug.
     if key in FLAT_KEYS:
         scales = load_scales(scales_path)
         spelling = spell_scale(key, scales[form["scale"]]["intervals"])
@@ -647,9 +587,7 @@ def resolve_form(
         name_of = note_name
 
     min_offset = min(o for offs in form["offsets"].values() for o in offs)
-    # Octave normalisation: shift the whole form so its lowest fret is in
-    # [1, 12]. Python floor division makes this a single exact step:
-    # min_fret 0 or negative shifts up, min_fret > 12 shifts down.
+    # Octave normalisation: lowest fret into [1, 12], in either direction.
     anchor -= 12 * ((anchor + min_offset - 1) // 12)
     window_start = anchor + min_offset  # == the form's lowest fret
 
