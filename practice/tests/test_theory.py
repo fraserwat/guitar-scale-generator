@@ -1,34 +1,25 @@
-"""Exhaustive tests for the music theory engine (practice/theory.py).
-
-Fingering forms are hand-authored TABs in the fixed example key A (the
-source of truth — convention can't be derived from interval math), so the
-tests here verify the engine against the shipped forms plus hand-written
-expected outputs, including Fraser's verified 4th-finger-form TAB.
-"""
+"""Exhaustive tests for practice/theory.py."""
 
 from django.test import SimpleTestCase
 
 from practice import theory
 
-# Expected root fret on the low E string for every key (E maps to 12, not 0).
+# Root fret per key on each anchor string; the open-string key maps to 12.
 EXPECTED_ROOT_FRETS = {
     "C": 8, "C#": 9, "D": 10, "D#": 11, "E": 12, "F": 1,
     "F#": 2, "G": 3, "G#": 4, "A": 5, "A#": 6, "B": 7,
 }
 
-# Expected root fret on the A string for every key (A maps to 12, not 0).
 EXPECTED_ROOT_FRETS_LOW_A = {
     "C": 3, "C#": 4, "D": 5, "D#": 6, "E": 7, "F": 8,
     "F#": 9, "G": 10, "G#": 11, "A": 12, "A#": 1, "B": 2,
 }
 
-# Expected root fret on the D string for every key (D maps to 12, not 0).
 EXPECTED_ROOT_FRETS_LOW_D = {
     "C": 10, "C#": 11, "D": 12, "D#": 1, "E": 2, "F": 3,
     "F#": 4, "G": 5, "G#": 6, "A": 7, "A#": 8, "B": 9,
 }
 
-# Expected root fret on the G string for every key (G maps to 12, not 0).
 EXPECTED_ROOT_FRETS_LOW_G = {
     "C": 5, "C#": 6, "D": 7, "D#": 8, "E": 9, "F": 10,
     "F#": 11, "G": 12, "G#": 1, "A": 2, "A#": 3, "B": 4,
@@ -62,8 +53,7 @@ EXPECTED_SCALES = {
         ("Natural Minor Scale", [0, 2, 3, 5, 7, 8, 10], "scale"),
 }
 
-# Chord Inv. scales: one entry per (chord type, inversion, voicing) — a fully
-# separate concept from the *_arpeggio scales above (see EXPECTED_SCALES).
+# One entry per (chord type, inversion, voicing).
 _CHORD_TYPES = {
     "major7_chord": ("Major 7", [0, 4, 7, 11]),
     "minor7_chord": ("Minor 7", [0, 3, 7, 10]),
@@ -286,14 +276,12 @@ class SpellingTests(SimpleTestCase):
 
 class AnchorFretTests(SimpleTestCase):
     def test_root_low_e_all_12_keys(self):
-        """Every key, including the E -> 12 (not 0) edge case."""
         self.assertEqual(set(EXPECTED_ROOT_FRETS), set(theory.KEYS))
         for key, fret in EXPECTED_ROOT_FRETS.items():
             with self.subTest(key=key):
                 self.assertEqual(theory.anchor_fret(key, "root_low_e"), fret)
 
     def test_root_low_a_all_12_keys(self):
-        """Every key, including the A -> 12 (not 0) edge case."""
         self.assertEqual(set(EXPECTED_ROOT_FRETS_LOW_A), set(theory.KEYS))
         for key, fret in EXPECTED_ROOT_FRETS_LOW_A.items():
             with self.subTest(key=key):
@@ -313,16 +301,12 @@ class AnchorFretTests(SimpleTestCase):
                     theory.anchor_fret("X", anchor)
 
     def test_anchor_fret_root_low_d_all_12_keys(self):
-        """Every key, including the D -> 12 (not 0) edge case (the D-shape
-        CAGED boxes anchor on the D string)."""
         self.assertEqual(set(EXPECTED_ROOT_FRETS_LOW_D), set(theory.KEYS))
         for key, fret in EXPECTED_ROOT_FRETS_LOW_D.items():
             with self.subTest(key=key):
                 self.assertEqual(theory.anchor_fret(key, "root_low_d"), fret)
 
     def test_anchor_fret_root_low_g_all_12_keys(self):
-        """Every key, including the G -> 12 (not 0) edge case (the G-shape
-        CAGED boxes anchor on the G string)."""
         self.assertEqual(set(EXPECTED_ROOT_FRETS_LOW_G), set(theory.KEYS))
         for key, fret in EXPECTED_ROOT_FRETS_LOW_G.items():
             with self.subTest(key=key):
@@ -524,9 +508,7 @@ class ResolveFormExhaustiveTests(SimpleTestCase):
                     anchor = normalised_anchor(key, form)
                     window_start, notes = theory.resolve_form(form_id, key)
 
-                    # Window position and width; octave normalisation:
-                    # the lowest fret of every form in every key is in
-                    # [1, 12] and window_start == that lowest fret.
+                    # window_start is the lowest fret, in [1, 12].
                     self.assertEqual(window_start, anchor + min(all_offsets))
                     self.assertEqual(window_start,
                                      min(n["fret"] for n in notes))
@@ -534,8 +516,7 @@ class ResolveFormExhaustiveTests(SimpleTestCase):
                     self.assertLessEqual(window_start, 12)
                     self.assertEqual(len(notes), n_declared)
 
-                    # Completeness AND soundness: returned (string, fret) set
-                    # equals the brute-force derivation from the offsets.
+                    # Returned cells match a derivation from the offsets.
                     expected_cells = {
                         (s, anchor + o)
                         for s, offs in form["offsets"].items()
@@ -544,8 +525,7 @@ class ResolveFormExhaustiveTests(SimpleTestCase):
                     got_cells = {(n["string"], n["fret"]) for n in notes}
                     self.assertEqual(got_cells, expected_cells)
 
-                    # Every scale interval appears somewhere (form
-                    # completeness survives resolution).
+                    # Every interval survives resolution.
                     seen_intervals = {(n["pitch_class"] - root_pc) % 12
                                       for n in notes}
                     self.assertEqual(seen_intervals, intervals)
@@ -592,13 +572,8 @@ class ResolveFormExhaustiveTests(SimpleTestCase):
 
 
 class OctaveNormalisationTests(SimpleTestCase):
-    """The whole form shifts by octaves until its lowest fret is in [1, 12].
-
-    Open strings (fret 0) are never allowed. (A downward shift can't occur
-    for valid forms: the authored TAB must contain the root on its anchor
-    string, so the minimum offset is always <= 0 and anchor + min_offset
-    <= 12.)
-    """
+    """Forms shift by octaves until the lowest fret is in [1, 12]. Valid
+    forms only ever need an upward shift."""
 
     maxDiff = None
 
@@ -756,15 +731,11 @@ class FlatKeyResolveTests(SimpleTestCase):
                     ]
                     self.assertEqual(strip(flat_notes), strip(sharp_notes))
 
-                    # Forms are complete (every interval appears — enforced
-                    # at load time), so the name set is exactly the scale's
-                    # diatonic spelling in the flat key.
+                    # Name set is the scale's flat-key spelling.
                     self.assertEqual(
                         {n["note_name"] for n in flat_notes},
                         set(theory.spell_scale(flat, intervals).values()),
                     )
-                    # Spelling is internally consistent: every name maps
-                    # back to its own pitch class.
                     for n in flat_notes:
                         self.assertEqual(
                             theory.note_name_to_pc(n["note_name"]),

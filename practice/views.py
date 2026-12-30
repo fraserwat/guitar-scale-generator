@@ -7,10 +7,7 @@ from django.views.decorators.http import require_GET
 from . import theory
 
 
-# Picker heading for each form category. Four categories, three headings:
-# pentatonic and scale forms both sit under Scales, so the draw treats them
-# as one parent. Every category needs an entry, so an unknown one fails
-# loudly instead of quietly drawing from a heading the picker never shows.
+# Picker heading per form category. An unknown category fails loudly.
 PARENT_BY_CATEGORY = {"pentatonic": "Scales", "scale": "Scales",
                       "arpeggio": "Arpeggios", "chord": "Chord Inv."}
 
@@ -24,11 +21,10 @@ MENU_BUNDLES = {
 
 
 def _exercise_groups():
-    """Group configured scales for the start-menu exercise picker.
+    """Group scales for the start-menu picker.
 
-    One checkbox per label: a bundle name, a voicing menu_group ("Drop 2")
-    or the scale's own name. Its value is the scale ids under that label,
-    comma-joined. Formless scales are omitted.
+    One checkbox per bundle name, voicing menu_group or scale name; its value
+    is the comma-joined scale ids. Formless scales are omitted.
     """
     playable = {form["scale"] for form in theory.load_fingerings().values()}
     groups = {"Scales": {}, "Arpeggios": {}, "Chord Inv.": {}}
@@ -78,12 +74,9 @@ def api_round(request):
     scales = theory.load_scales()
 
     form_ids = list(fingerings)
-    # Optional exercise filter: ?scales=major_pentatonic,minor7_arpeggio
-    # narrows the pool to forms of those scale ids; absent means all forms.
-    # Empty tokens are dropped (a trailing comma is harmless); an
-    # effectively empty, unknown-id, or zero-form filter is a 400 — never
-    # a 500. (A valid id can have zero loaded forms — major/minor arpeggio
-    # ship no fingerings — which is also why _exercise_groups skips them.)
+    # ?scales=a,b narrows the pool to those scale ids. Empty tokens are
+    # dropped; an empty, unknown or formless filter is a 400. (major/minor
+    # arpeggio ship no forms.)
     scales_param = request.GET.get("scales")
     if scales_param is not None:
         wanted = {s for s in scales_param.split(",") if s}
@@ -106,15 +99,12 @@ def api_round(request):
             }}, status=400)
     form_id = _pick_form_id(form_ids, fingerings)
     key = random.choice(theory.KEYS)
-    # Accidental (black-key) roots: 50% chance to present the flat enharmonic
-    # spelling instead (e.g. Gb rather than F#). Natural keys are unchanged —
-    # random.random() isn't even drawn for them.
+    # Serve accidental keys as their flat spelling half the time.
     if key in theory.SHARP_TO_FLAT and random.random() < 0.5:
         key = theory.SHARP_TO_FLAT[key]
 
     form = fingerings[form_id]
-    # Chord-inversion rounds reveal all notes at once — there's no
-    # ascending/descending run to direct, so no direction is drawn.
+    # Chords reveal all notes at once, so no direction.
     direction = None if form["category"] == "chord" else random.choice(theory.DIRECTIONS)
     window_start, notes = theory.resolve_form(form_id, key)
     return JsonResponse({
@@ -124,8 +114,7 @@ def api_round(request):
         "form_id": form_id,
         "category": form["category"],
         "display_label": form["display_label"],
-        # caged_shape and starting_finger are XOR-populated by category:
-        # pentatonic forms carry a shape, scale/arpeggio forms a finger.
+        # XOR by category; both None for chords and voicing arpeggios.
         "caged_shape": form["caged_shape"],
         "starting_finger": form["starting_finger"],
         "window_start": window_start,

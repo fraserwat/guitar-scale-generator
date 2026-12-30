@@ -1,5 +1,4 @@
-# Hand-authored TAB in the example key A (root = D string fret 7).
-# Root-position arpeggio around the Minor 7b5 D-root Drop 2 chord.
+# Key A, root on D string fret 7.
 id: minor7b5-drop2-arpeggio-d-root-0th-inv
 scale: minor7b5_drop2_arpeggio
 name: "Minor 7b5 Arpeggio — 0th Inversion Form (D-root)"

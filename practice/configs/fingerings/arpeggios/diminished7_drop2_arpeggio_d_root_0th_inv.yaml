@@ -1,5 +1,4 @@
-# Hand-authored TAB in the example key A (root = D string fret 7).
-# Root-position arpeggio around the Diminished 7 D-root Drop 2 chord.
+# Key A, root on D string fret 7.
 id: diminished7-drop2-arpeggio-d-root-0th-inv
 scale: diminished7_drop2_arpeggio
 name: "Diminished 7 Arpeggio — 0th Inversion Form (D-root)"
