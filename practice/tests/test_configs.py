@@ -1,5 +1,6 @@
-"""Tests for config loading and load-time validation of fingering forms."""
+"""Shipped fingering configs, and load-time rejection of broken ones."""
 
+import re
 import tempfile
 from pathlib import Path
 
@@ -8,426 +9,93 @@ from django.test import SimpleTestCase
 
 from practice import theory
 
-# Known-good base for broken variants (A minor pentatonic box 1).
-VALID_FORM = {
-    "id": "test-form",
-    "scale": "minor_pentatonic",
-    "name": "Test Form",
-    "caged_shape": "E",
-    "anchor": "root_low_e",
-    "example_key": "A",
-    "tab": {
-        "E": [5, 8], "A": [5, 7], "D": [5, 7],
-        "G": [5, 7], "B": [5, 8], "e": [5, 8],
-    },
-}
+SHIPPED_TABS = yaml.safe_load(
+    (Path(__file__).parent / "shipped_tabs.yaml").read_text())
 
-VALID_SCALE_FORM = {
-    "id": "test-scale-form",
-    "scale": "major_scale",
-    "name": "Test Scale Form",
-    "starting_finger": 2,
-    "anchor": "root_low_e",
-    "example_key": "A",
-    "tab": {
-        "E": [5, 7], "A": [4, 5, 7], "D": [4, 6, 7],
-        "G": [4, 6, 7], "B": [5, 7], "e": [4, 5, 7],
-    },
-}
-
-VALID_A_ROOT_SCALE_FORM = {
-    "id": "test-a-root-scale-form",
-    "scale": "major_scale",
-    "name": "Test A-root Scale Form",
-    "starting_finger": 2,
-    "anchor": "root_low_a",
-    "example_key": "A",
-    "tab": {
-        "E": [], "A": [12, 14], "D": [11, 12, 14],
-        "G": [11, 13, 14], "B": [12, 14], "e": [10, 12, 14],
-    },
-}
-
-# A major arpeggio with 1-note strings.
-VALID_ARPEGGIO_FORM = {
-    "id": "test-arpeggio-form",
-    "scale": "major_arpeggio",
-    "name": "Test Arpeggio Form",
-    "starting_finger": 1,
-    "anchor": "root_low_e",
-    "example_key": "A",
-    "tab": {
-        "E": [5], "A": [4, 7], "D": [7], "G": [6], "B": [5], "e": [5],
-    },
-}
-
-# 1st inversion: the anchor string's lowest note is the 3rd.
-VALID_CHORD_FORM = {
-    "id": "test-chord-form",
-    "scale": "major7_chord_1st_inv",
-    "name": "Test Chord Form",
-    "anchor": "root_low_e",
-    "example_key": "A",
-    "tab": {
-        "E": [9], "A": [7], "D": [6, 7], "G": [6, 9], "B": [9, 10], "e": [],
-    },
-}
-
-# Expected shipped forms.
-EXPECTED_FORM_COUNTS = {"scale": 12, "arpeggio": 38, "pentatonic": 10, "chord": 80}
-EXPECTED_FORM_IDS = {
-    "major7-chord-e-root-0th-inv",
-    "major7-chord-e-root-1st-inv",
-    "major7-chord-e-root-2nd-inv",
-    "major7-chord-e-root-3rd-inv",
-    "major7-chord-a-root-0th-inv",
-    "major7-chord-a-root-1st-inv",
-    "major7-chord-a-root-2nd-inv",
-    "major7-chord-a-root-3rd-inv",
-    "dominant7-chord-a-root-0th-inv",
-    "dominant7-chord-a-root-1st-inv",
-    "dominant7-chord-a-root-2nd-inv",
-    "dominant7-chord-a-root-3rd-inv",
-    "minor7-chord-a-root-0th-inv",
-    "minor7-chord-a-root-1st-inv",
-    "minor7-chord-a-root-2nd-inv",
-    "minor7-chord-a-root-3rd-inv",
-    "minor7b5-chord-a-root-0th-inv",
-    "minor7b5-chord-a-root-1st-inv",
-    "minor7b5-chord-a-root-2nd-inv",
-    "minor7b5-chord-a-root-3rd-inv",
-    "diminished7-chord-a-root-0th-inv",
-    "diminished7-chord-a-root-1st-inv",
-    "diminished7-chord-a-root-2nd-inv",
-    "diminished7-chord-a-root-3rd-inv",
-    "major7-chord-d-root-0th-inv",
-    "major7-chord-d-root-1st-inv",
-    "major7-chord-d-root-2nd-inv",
-    "major7-chord-d-root-3rd-inv",
-    "minor7-chord-e-root-0th-inv",
-    "minor7-chord-e-root-1st-inv",
-    "minor7-chord-e-root-2nd-inv",
-    "minor7-chord-e-root-3rd-inv",
-    "minor7-chord-d-root-0th-inv",
-    "minor7-chord-d-root-1st-inv",
-    "minor7-chord-d-root-2nd-inv",
-    "minor7-chord-d-root-3rd-inv",
-    "dominant7-chord-e-root-0th-inv",
-    "dominant7-chord-e-root-1st-inv",
-    "dominant7-chord-e-root-2nd-inv",
-    "dominant7-chord-e-root-3rd-inv",
-    "dominant7-chord-d-root-0th-inv",
-    "dominant7-chord-d-root-1st-inv",
-    "dominant7-chord-d-root-2nd-inv",
-    "dominant7-chord-d-root-3rd-inv",
-    "minor7b5-chord-e-root-0th-inv",
-    "minor7b5-chord-e-root-1st-inv",
-    "minor7b5-chord-e-root-2nd-inv",
-    "minor7b5-chord-e-root-3rd-inv",
-    "minor7b5-chord-d-root-0th-inv",
-    "minor7b5-chord-d-root-1st-inv",
-    "minor7b5-chord-d-root-2nd-inv",
-    "minor7b5-chord-d-root-3rd-inv",
-    "diminished7-chord-e-root-0th-inv",
-    "diminished7-chord-e-root-1st-inv",
-    "diminished7-chord-e-root-2nd-inv",
-    "diminished7-chord-e-root-3rd-inv",
-    "diminished7-chord-d-root-0th-inv",
-    "diminished7-chord-d-root-1st-inv",
-    "diminished7-chord-d-root-2nd-inv",
-    "diminished7-chord-d-root-3rd-inv",
-    "major7-drop3-chord-e-root-0th-inv",
-    "major7-drop3-chord-e-root-1st-inv",
-    "major7-drop3-chord-e-root-2nd-inv",
-    "major7-drop3-chord-e-root-3rd-inv",
-    "dominant7-drop3-chord-e-root-0th-inv",
-    "dominant7-drop3-chord-e-root-1st-inv",
-    "dominant7-drop3-chord-e-root-2nd-inv",
-    "dominant7-drop3-chord-e-root-3rd-inv",
-    "minor7-drop3-chord-e-root-0th-inv",
-    "minor7-drop3-chord-e-root-1st-inv",
-    "minor7-drop3-chord-e-root-2nd-inv",
-    "minor7-drop3-chord-e-root-3rd-inv",
-    "minor7b5-drop3-chord-e-root-0th-inv",
-    "minor7b5-drop3-chord-e-root-1st-inv",
-    "minor7b5-drop3-chord-e-root-2nd-inv",
-    "minor7b5-drop3-chord-e-root-3rd-inv",
-    "diminished7-drop3-chord-e-root-0th-inv",
-    "diminished7-drop3-chord-e-root-1st-inv",
-    "diminished7-drop3-chord-e-root-2nd-inv",
-    "diminished7-drop3-chord-e-root-3rd-inv",
-    "major-pentatonic-c-shape",
-    "major-pentatonic-a-shape",
-    "major-pentatonic-g-shape",
-    "major-pentatonic-e-shape",
-    "major-pentatonic-d-shape",
-    "minor-pentatonic-c-shape",
-    "minor-pentatonic-a-shape",
-    "minor-pentatonic-g-shape",
-    "minor-pentatonic-e-shape",
-    "minor-pentatonic-d-shape",
-    "major-scale-e-root-1st-finger-form",
-    "major-scale-e-root-2nd-finger-form",
-    "major-scale-e-root-4th-finger-form",
-    "major-scale-a-root-1st-finger-form",
-    "major-scale-a-root-2nd-finger-form",
-    "major-scale-a-root-4th-finger-form",
-    "natural-minor-scale-e-root-1st-finger-form",
-    "natural-minor-scale-e-root-2nd-finger-form",
-    "natural-minor-scale-e-root-4th-finger-form",
-    "natural-minor-scale-a-root-1st-finger-form",
-    "natural-minor-scale-a-root-2nd-finger-form",
-    "natural-minor-scale-a-root-4th-finger-form",
-    "major7-arpeggio-e-root-1st-finger-form",
-    "dominant7-arpeggio-e-root-1st-finger-form",
-    "minor7-arpeggio-e-root-1st-finger-form",
-    "minor7b5-arpeggio-e-root-1st-finger-form",
-    "diminished7-arpeggio-e-root-1st-finger-form",
-    "major7-arpeggio-e-root-2nd-finger-form",
-    "dominant7-arpeggio-e-root-2nd-finger-form",
-    "minor7-arpeggio-e-root-2nd-finger-form",
-    "minor7b5-arpeggio-e-root-2nd-finger-form",
-    "diminished7-arpeggio-e-root-2nd-finger-form",
-    "major7-arpeggio-a-root-1st-finger-form",
-    "dominant7-arpeggio-a-root-1st-finger-form",
-    "minor7-arpeggio-a-root-1st-finger-form",
-    "minor7b5-arpeggio-a-root-1st-finger-form",
-    "diminished7-arpeggio-a-root-1st-finger-form",
-    "major7-arpeggio-a-root-2nd-finger-form",
-    "dominant7-arpeggio-a-root-2nd-finger-form",
-    "minor7-arpeggio-a-root-2nd-finger-form",
-    "minor7b5-arpeggio-a-root-2nd-finger-form",
-    "diminished7-arpeggio-a-root-2nd-finger-form",
-    "major7-arpeggio-a-root-4th-finger-form",
-    "dominant7-arpeggio-a-root-4th-finger-form",
-    "minor7-arpeggio-a-root-4th-finger-form",
-    "minor7b5-arpeggio-a-root-4th-finger-form",
-    "diminished7-arpeggio-a-root-4th-finger-form",
-    "major7-arpeggio-e-root-4th-finger-form",
-    "dominant7-arpeggio-e-root-4th-finger-form",
-    "minor7-arpeggio-e-root-4th-finger-form",
-    "minor7b5-arpeggio-e-root-4th-finger-form",
-    "diminished7-arpeggio-e-root-4th-finger-form",
-    "major7-drop2-arpeggio-d-root-0th-inv",
-    "minor7-drop2-arpeggio-d-root-0th-inv",
-    "dominant7-drop2-arpeggio-d-root-0th-inv",
-    "minor7b5-drop2-arpeggio-d-root-0th-inv",
-    "diminished7-drop2-arpeggio-d-root-0th-inv",
-    "major7-drop2-arpeggio-d-root-2nd-inv",
-    "dominant7-drop2-arpeggio-d-root-2nd-inv",
-    "minor7-drop2-arpeggio-d-root-1st-inv",
-}
+# The id encodes everything else about a form.
+SEVENTHS = "(?:major7|minor7|dominant7|minor7b5|diminished7)"
+FORM_ID = re.compile(
+    rf"(?:(?P<scale>major-scale|natural-minor-scale|{SEVENTHS}-arpeggio)"
+    r"-(?P<root>[ea])-root-(?P<finger>1st|2nd|4th)-finger-form"
+    rf"|(?P<chord>{SEVENTHS})(?P<kind>-chord|-drop3-chord|-drop2-arpeggio)"
+    r"-(?P<vroot>[ead])-root-(?P<inv>0th|1st|2nd|3rd)-inv"
+    r"|(?P<pent>(?:major|minor)-pentatonic)-(?P<shape>[caged])-shape)")
+BOX_ANCHORS = {"C": "a", "A": "a", "G": "g", "E": "e", "D": "d"}
 
 
-def write_forms(dirname, *forms):
-    """Write each form dict as its own YAML file in dirname."""
-    for i, form in enumerate(forms):
-        path = Path(dirname) / f"form_{i}.yaml"
-        with open(path, "w") as fh:
-            yaml.safe_dump(form, fh)
+def expected_fields(form_id):
+    """(scale id, anchor, display label) implied by a shipped form id."""
+    m = FORM_ID.fullmatch(form_id).groupdict()
+    if m["pent"]:
+        shape = m["shape"].upper()
+        return (m["pent"].replace("-", "_"),
+                f"root_low_{BOX_ANCHORS[shape]}", f"{shape} Shape")
+    if m["scale"]:
+        root = m["root"]
+        return (m["scale"].replace("-", "_"), f"root_low_{root}",
+                f"{m['finger']} Finger Form ({root.upper()}-root)")
+    root, inv, kind = m["vroot"], m["inv"], m["kind"]
+    scale = m["chord"] + kind.replace("-", "_")
+    if kind != "-drop2-arpeggio":
+        scale += f"_{inv}_inv"
+        voicing = "Drop 3" if "drop3" in kind else "Drop 2"
+        label = f"{root.upper()} Root {voicing} ({inv} Inversion)"
+    else:
+        # Root-position arpeggio scales carry no inversion suffix.
+        scale += "" if inv == "0th" else f"_{inv}_inv"
+        label = f"{inv} Inversion Form ({root.upper()}-root)"
+    return scale, f"root_low_{root}", label
 
 
-def load_temp(*forms):
-    with tempfile.TemporaryDirectory() as tmp:
-        write_forms(tmp, *forms)
-        return theory.load_fingerings(tmp)
+def pitches(tab):
+    """Absolute pitch of each note, low string first."""
+    return [theory.STRING_BASE_SEMITONES[theory.TAB_STRINGS[label]] + fret
+            for label in "EADGBe" for fret in tab[label]]
 
 
 class ShippedConfigTests(SimpleTestCase):
-    def test_140_configs_load_and_validate(self):
-        fingerings = theory.load_fingerings()
-        self.assertEqual(len(fingerings), 140)
+    def test_exactly_the_expected_forms_with_the_expected_tabs(self):
+        shipped = {
+            form_id: " | ".join(
+                " ".join(map(str, form["tab"][s])) or "-" for s in "EADGBe")
+            for form_id, form in theory.load_fingerings().items()}
+        self.assertEqual(shipped, SHIPPED_TABS)
 
-    def test_drop3_forms_are_e_root_on_strings_e_d_g_b(self):
-        """Drop 3 is E-root only, voiced on strings E-D-G-B with A and high
-        e muted. Drop 3 forms sit under the drop_3 menu row; every other
-        chord form stays under drop_2."""
-        scales = theory.load_scales()
-        drop3 = {fid: form for fid, form in theory.load_fingerings().items()
-                 if "drop3" in fid}
+    def test_every_form_matches_what_its_id_says(self):
+        for form_id, form in theory.load_fingerings().items():
+            with self.subTest(form=form_id):
+                self.assertEqual(
+                    (form["scale"], form["anchor"], form["display_label"]),
+                    expected_fields(form_id))
+                self.assertTrue(form["name"])
+                self.assertEqual(
+                    form["category"],
+                    theory.load_scales()[form["scale"]]["category"])
+                shape = form["display_label"].split()[0]
+                self.assertEqual(
+                    form["caged_shape"],
+                    shape if form["category"] == "pentatonic" else None)
+                finger = ("Finger Form" in form["display_label"]
+                          and int(shape[0])) or None
+                self.assertEqual(form["starting_finger"], finger)
+                anchor = theory.anchor_fret("A", form["anchor"])
+                self.assertEqual(form["offsets"], {
+                    string: [f - anchor for f in form["tab"][label]]
+                    for label, string in theory.TAB_STRINGS.items()})
+
+    def test_drop3_voicings(self):
+        """Strings E-D-G-B only: a close voicing with its 3rd-from-top tone
+        (the bass) dropped an octave."""
+        drop3 = [f for f in theory.load_fingerings().values()
+                 if "drop3" in f["id"]]
         self.assertEqual(len(drop3), 20)
-        for form_id, form in drop3.items():
-            with self.subTest(form=form_id):
-                self.assertEqual(form["anchor"], "root_low_e")
-                self.assertEqual(form["tab"]["A"], [])
-                self.assertEqual(form["tab"]["e"], [])
+        for form in drop3:
+            with self.subTest(form=form["id"]):
                 self.assertEqual(
-                    {s for s, frets in form["tab"].items() if frets},
-                    {"E", "D", "G", "B"})
-                self.assertEqual(scales[form["scale"]]["menu_group"], "drop_3")
-        for form_id, form in theory.load_fingerings().items():
-            if form["category"] == "chord" and "drop3" not in form_id:
-                with self.subTest(form=form_id):
-                    self.assertEqual(
-                        scales[form["scale"]]["menu_group"], "drop_2")
-
-    def test_drop3_shape_drops_the_third_from_top(self):
-        """Drop 3 = a close voicing with its 3rd-from-top tone moved down an
-        octave. So the bass (E string) plus an octave sits between the D and
-        G notes, and the G and B notes sit above it. String offsets come
-        from STRING_BASE_SEMITONES (semitones above low E)."""
-        for form_id, form in theory.load_fingerings().items():
-            if "drop3" not in form_id:
-                continue
-            with self.subTest(form=form_id):
-                (e_fret,), (d_fret,), (g_fret,), (b_fret,) = (
-                    form["tab"]["E"], form["tab"]["D"],
-                    form["tab"]["G"], form["tab"]["B"])
-                dropped = e_fret + 12          # bass lifted an octave
-                d_pitch = theory.STRING_BASE_SEMITONES[4] + d_fret
-                g_pitch = theory.STRING_BASE_SEMITONES[3] + g_fret
-                b_pitch = theory.STRING_BASE_SEMITONES[2] + b_fret
-                self.assertLess(d_pitch, dropped)
-                self.assertLess(dropped, g_pitch)
-                self.assertLessEqual(g_pitch, b_pitch)
-
-    def test_drop3_root_position_matches_c_maj7_example(self):
-        """The Cmaj7 drop 3 written 8X998X (E-D-G-B, root in the bass) moved
-        to key A (down 3 frets) is 5X6605X. Checks the hand-authored TAB
-        against the reference shape."""
-        form = theory.load_fingerings()["major7-drop3-chord-e-root-0th-inv"]
-        self.assertEqual(form["tab"], {
-            "E": [5], "A": [], "D": [6], "G": [6], "B": [5], "e": [],
-        })
-
-    def test_count_by_category(self):
-        """Shipped form totals per category."""
-        counts = {}
-        for form in theory.load_fingerings().values():
-            counts[form["category"]] = counts.get(form["category"], 0) + 1
-        self.assertEqual(counts, EXPECTED_FORM_COUNTS)
-
-    def test_exact_id_set(self):
-        self.assertEqual(set(theory.load_fingerings()), EXPECTED_FORM_IDS)
-
-    def test_shipped_forms_reference_known_scales(self):
-        scales = theory.load_scales()
-        for form in theory.load_fingerings().values():
-            self.assertIn(form["scale"], scales)
-
-    def test_labels_unique_and_valid_per_scale(self):
-        """Shapes/fingers are valid per (scale, anchor) group, and
-        display_label, the only label the player sees, is unique per scale."""
-        by_scale = {}
-        by_group = {}
-        for form in theory.load_fingerings().values():
-            by_scale.setdefault(form["scale"], []).append(form)
-            key = (form["scale"], form["anchor"])
-            by_group.setdefault(key, []).append(form)
-        for scale_id, forms in by_scale.items():
-            labels = [f["display_label"] for f in forms]
-            self.assertEqual(len(labels), len(set(labels)), scale_id)
-        for (scale_id, anchor), forms in by_group.items():
-            category = forms[0]["category"]
-            if category == "pentatonic":
-                shapes = [f["caged_shape"] for f in forms]
-                self.assertEqual(len(shapes), len(set(shapes)), scale_id)
-                for shape in shapes:
-                    self.assertIn(shape, theory.CAGED_SHAPES, scale_id)
-            elif category == "arpeggio" and "drop2" in scale_id:
-                self.assertEqual(anchor, "root_low_d", scale_id)
-                self.assertEqual(len(forms), 1, scale_id)
-            elif category == "arpeggio":
-                self.assertIn(anchor, ("root_low_e", "root_low_a"), scale_id)
-                self.assertEqual(
-                    sorted(f["starting_finger"] for f in forms),
-                    [1, 2, 4], scale_id)
-            elif category == "chord":
-                # One form per (scale, anchor).
-                self.assertEqual(len(forms), 1, (scale_id, anchor))
-                self.assertIsNone(forms[0]["starting_finger"])
-                self.assertIsNone(forms[0]["caged_shape"])
-            else:
-                self.assertEqual(
-                    sorted(f["starting_finger"] for f in forms),
-                    [1, 2, 4], (scale_id, anchor))
-
-    def test_1st_finger_maj7_and_dom7_arpeggios_skip_the_high_e_string(self):
-        for form_id in ("major7-arpeggio-e-root-1st-finger-form",
-                        "dominant7-arpeggio-e-root-1st-finger-form"):
-            with self.subTest(form=form_id):
-                form = theory.load_fingerings()[form_id]
-                self.assertEqual(form["category"], "arpeggio")
-                self.assertEqual(form["display_label"],
-                                 "1st Finger Form (E-root)")
-                self.assertEqual(form["tab"]["e"], [])
-                self.assertEqual(form["offsets"][1], [])
-
-    def test_shipped_form_fields_and_labels(self):
-        """caged_shape XOR starting_finger; display_label per category;
-        TAB in the fixed example key with derived offsets."""
-        for form in theory.load_fingerings().values():
-            self.assertIsInstance(form["name"], str)
-            self.assertIn(form["anchor"], theory.ANCHOR_STRATEGIES)
-            self.assertEqual(set(form["tab"]), set(theory.TAB_STRINGS))
-            self.assertEqual(set(form["offsets"]), {1, 2, 3, 4, 5, 6})
-            self.assertIn(form["category"], theory.CATEGORIES)
-            root_label = {"root_low_e": "E", "root_low_a": "A",
-                          "root_low_d": "D", "root_low_g": "G"}[form["anchor"]]
-            if form["category"] == "pentatonic":
-                self.assertIn(form["caged_shape"], theory.CAGED_SHAPES)
-                self.assertIsNone(form["starting_finger"])
-                self.assertEqual(form["display_label"],
-                                 f"{form['caged_shape']} Shape")
-            elif form["category"] == "chord":
-                self.assertIsNone(form["caged_shape"])
-                self.assertIsNone(form["starting_finger"])
-                scales = theory.load_scales()
-                inversion = scales[form["scale"]]["inversion"]
-                voicing = theory.MENU_GROUP_LABELS[scales[form["scale"]]["menu_group"]]
-                self.assertEqual(
-                    form["display_label"],
-                    f"{root_label} Root {voicing} "
-                    f"({theory.ordinal(inversion)} Inversion)",
-                )
-            elif "drop2" in form["id"]:
-                self.assertIsNone(form["caged_shape"])
-                self.assertIsNone(form["starting_finger"])
-                self.assertEqual(form["display_label"],
-                                 f"{theory.ordinal(theory.load_scales()[form['scale']]['inversion'])} "
-                                 f"Inversion Form ({root_label}-root)")
-            else:
-                self.assertIsNone(form["caged_shape"])
-                self.assertIn(form["starting_finger"], (1, 2, 3, 4))
-                self.assertEqual(
-                    form["display_label"],
-                    f"{theory.ordinal(form['starting_finger'])} Finger Form "
-                    f"({root_label}-root)",
-                )
-
-    def test_drop2_arpeggios_match_the_source_tab(self):
-        """Source TAB is in F, moved up 4 frets to key A. The dominant 7
-        takes its low A on the D string in both directions."""
-        expected = {
-            "major7": ([7, 11], [9], [9, 10], [9, 12]),
-            "dominant7": ([7, 11], [9], [8, 10], [9, 12]),
-            "minor7": ([7, 10], [9], [8, 10], [8, 12]),
-            "minor7b5": ([7, 10], [8], [8, 10], [8, 11]),
-            "diminished7": ([7, 10], [8], [7, 10], [8, 11]),
-        }
-        fingerings = theory.load_fingerings()
-        for chord, (d, g, b, e) in expected.items():
-            with self.subTest(chord=chord):
-                form = fingerings[f"{chord}-drop2-arpeggio-d-root-0th-inv"]
-                self.assertEqual(form["tab"], {
-                    "E": [], "A": [], "D": d, "G": g, "B": b, "e": e})
-
-    def test_drop2_arpeggio_inversions_match_the_source_tab(self):
-        """Source TABs are in F. Maj7 and dom7 are moved to key A an octave
-        down. Min7 takes its upper root on the D string, not G."""
-        expected = {
-            "major7-drop2-arpeggio-d-root-2nd-inv":
-                ([2], [1, 2], [2, 5], [4, 5]),
-            "dominant7-drop2-arpeggio-d-root-2nd-inv":
-                ([2, 5], [2], [2, 5], [3, 5]),
-            "minor7-drop2-arpeggio-d-root-1st-inv":
-                ([10, 14], [12], [10, 13], [12, 15]),
-        }
-        fingerings = theory.load_fingerings()
-        for form_id, (d, g, b, e) in expected.items():
-            with self.subTest(form=form_id):
-                self.assertEqual(fingerings[form_id]["tab"], {
-                    "E": [], "A": [], "D": d, "G": g, "B": b, "e": e})
+                    [label for label in "EADGBe" if form["tab"][label]],
+                    ["E", "D", "G", "B"])
+                bass, d, g, b = pitches(form["tab"])
+                self.assertTrue(d < bass + 12 < g <= b)
 
     def test_drop2_arpeggios_contain_their_drop2_chord(self):
         fingerings = theory.load_fingerings()
@@ -440,539 +108,198 @@ class ShippedConfigTests(SimpleTestCase):
                     self.assertLessEqual(
                         set(frets), set(fingerings[form_id]["tab"][string]))
 
-    def test_offsets_derived_from_tab(self):
-        """offset = authored fret - example-key anchor fret (A -> 5 on the
-        low E string, A -> 12 on the A string)."""
-        for form in theory.load_fingerings().values():
-            anchor = theory.anchor_fret(theory.EXAMPLE_KEY, form["anchor"])
-            for label, string in theory.TAB_STRINGS.items():
-                self.assertEqual(
-                    form["offsets"][string],
-                    [f - anchor for f in form["tab"][label]],
-                )
 
-    def test_display_labels_literal_examples(self):
-        fingerings = theory.load_fingerings()
-        self.assertEqual(
-            fingerings["major-scale-e-root-1st-finger-form"]["display_label"],
-            "1st Finger Form (E-root)")
-        self.assertEqual(
-            fingerings["major-scale-e-root-2nd-finger-form"]["display_label"],
-            "2nd Finger Form (E-root)")
-        self.assertEqual(
-            fingerings["major-scale-e-root-4th-finger-form"]["display_label"],
-            "4th Finger Form (E-root)")
-        self.assertEqual(
-            fingerings["major-scale-a-root-1st-finger-form"]["display_label"],
-            "1st Finger Form (A-root)")
-        self.assertEqual(
-            fingerings["major-scale-a-root-2nd-finger-form"]["display_label"],
-            "2nd Finger Form (A-root)")
-        self.assertEqual(
-            fingerings["major-scale-a-root-4th-finger-form"]["display_label"],
-            "4th Finger Form (A-root)")
-        self.assertEqual(
-            fingerings["minor-pentatonic-e-shape"]["display_label"],
-            "E Shape")
-        self.assertEqual(
-            fingerings["major-pentatonic-g-shape"]["display_label"],
-            "G Shape")
+# --- Temporary configs -------------------------------------------------------
 
-    def test_each_pentatonic_scale_ships_all_five_caged_boxes(self):
-        by_scale = {}
-        for form in theory.load_fingerings().values():
-            if form["category"] == "pentatonic":
-                by_scale.setdefault(form["scale"], []).append(form)
-        self.assertEqual(
-            set(by_scale), {"major_pentatonic", "minor_pentatonic"})
-        for scale_id, forms in by_scale.items():
-            self.assertEqual(sorted(f["caged_shape"] for f in forms),
-                             sorted(theory.CAGED_SHAPES), scale_id)
-
-    # Pins which string each CAGED box anchors on.
-    EXPECTED_BOX_ANCHORS = {
-        "E": "root_low_e", "D": "root_low_d",
-        "C": "root_low_a", "A": "root_low_a", "G": "root_low_g",
-    }
-
-    def test_shipped_pentatonic_boxes_anchor_on_their_root_string(self):
-        for form in theory.load_fingerings().values():
-            if form["category"] != "pentatonic":
-                continue
-            with self.subTest(form=form["id"]):
-                self.assertEqual(
-                    form["anchor"],
-                    self.EXPECTED_BOX_ANCHORS[form["caged_shape"]])
-
-    def test_shipped_a_root_forms_authored_at_the_12th_position(self):
-        """The A-root TABs are authored with the root at A-string fret 12
-        and leave the low E string silent."""
-        fingerings = theory.load_fingerings()
-        for form_id in ("major-scale-a-root-1st-finger-form",
-                        "major-scale-a-root-2nd-finger-form",
-                        "major-scale-a-root-4th-finger-form",
-                        "natural-minor-scale-a-root-1st-finger-form",
-                        "natural-minor-scale-a-root-2nd-finger-form",
-                        "natural-minor-scale-a-root-4th-finger-form",
-                        "major7-arpeggio-a-root-1st-finger-form",
-                        "dominant7-arpeggio-a-root-1st-finger-form",
-                        "minor7-arpeggio-a-root-1st-finger-form",
-                        "minor7b5-arpeggio-a-root-1st-finger-form",
-                        "diminished7-arpeggio-a-root-1st-finger-form"):
-            with self.subTest(form=form_id):
-                form = fingerings[form_id]
-                self.assertEqual(form["anchor"], "root_low_a")
-                self.assertIn(12, form["tab"]["A"])
-                self.assertEqual(form["tab"]["E"], [])
-
-    # Natural minor forms pinned to their source ("A minor scale, six
-    # different scale forms", Shalfi's Lesson Materials).
-    EXPECTED_MINOR_SCALE_TABS = {
-        "natural-minor-scale-e-root-1st-finger-form": {
-            "E": [5, 7, 8], "A": [5, 7, 8], "D": [5, 7, 9],
-            "G": [5, 7, 9], "B": [6, 8, 10], "e": [],
-        },
-        "natural-minor-scale-e-root-2nd-finger-form": {
-            "E": [5, 7], "A": [3, 5, 7], "D": [3, 5, 7],
-            "G": [4, 5, 7], "B": [5, 6], "e": [3, 5],
-        },
-        "natural-minor-scale-e-root-4th-finger-form": {
-            "E": [5], "A": [2, 3, 5], "D": [2, 3, 5],
-            "G": [2, 4, 5], "B": [3, 5, 6], "e": [3, 5],
-        },
-        "natural-minor-scale-a-root-1st-finger-form": {
-            "E": [], "A": [12, 14, 15], "D": [12, 14, 15],
-            "G": [12, 14, 16], "B": [13, 15, 17], "e": [13, 15, 17],
-        },
-        "natural-minor-scale-a-root-2nd-finger-form": {
-            "E": [], "A": [12, 14], "D": [10, 12, 14],
-            "G": [10, 12, 14], "B": [12, 13], "e": [10, 12, 13],
-        },
-        "natural-minor-scale-a-root-4th-finger-form": {
-            "E": [], "A": [12], "D": [9, 10, 12],
-            "G": [9, 10, 12], "B": [10, 12, 13], "e": [10, 12],
-        },
-    }
-
-    def test_natural_minor_tabs_match_the_source_note_for_note(self):
-        fingerings = theory.load_fingerings()
-        for form_id, tab in self.EXPECTED_MINOR_SCALE_TABS.items():
-            with self.subTest(form=form_id):
-                form = fingerings[form_id]
-                self.assertEqual(form["scale"], "natural_minor_scale")
-                self.assertEqual(form["tab"], tab)
+def form(form_id, scale, e_to_e, anchor="root_low_e", **extra):
+    tab = dict(zip("EADGBe", e_to_e))
+    return {"id": form_id, "scale": scale, "name": "Test", "anchor": anchor,
+            "example_key": "A", "tab": tab, **extra}
 
 
-class ValidTempConfigTests(SimpleTestCase):
-    """Sanity checks: the base fixtures themselves are valid."""
+PENT = form("pent", "minor_pentatonic",
+            [[5, 8], [5, 7], [5, 7], [5, 7], [5, 8], [5, 8]], caged_shape="E")
+SCALE = form("scale", "major_scale",
+             [[5, 7], [4, 5, 7], [4, 6, 7], [4, 6, 7], [5, 7], [4, 5, 7]],
+             starting_finger=2)
+A_ROOT = form("a-root", "major_scale",
+              [[], [12, 14], [11, 12, 14], [11, 13, 14], [12, 14],
+               [10, 12, 14]], "root_low_a", starting_finger=2)
+ARPEGGIO = form("arp", "major_arpeggio",
+                [[5], [4, 7], [7], [6], [5], [5]], starting_finger=1)
+CHORD = form("chord", "major7_chord_1st_inv",
+             [[9], [7], [6, 7], [6, 9], [9, 10], []])
+VOICED = form("voiced", "major7_drop2_arpeggio",
+              [[], [], [7, 11], [9], [9, 10], [9, 12]], "root_low_d")
 
-    def test_valid_caged_config_loads(self):
-        fingerings = load_temp(VALID_FORM)
-        form = fingerings["test-form"]
-        self.assertEqual(form["tab"]["E"], [5, 8])
-        self.assertEqual(form["offsets"][6], [0, 3])
-        self.assertEqual(form["category"], "pentatonic")
-        self.assertEqual(form["caged_shape"], "E")
-        self.assertIsNone(form["starting_finger"])
-        self.assertEqual(form["display_label"], "E Shape")
 
-    def test_valid_scale_config_loads(self):
-        fingerings = load_temp(VALID_SCALE_FORM)
-        form = fingerings["test-scale-form"]
-        self.assertEqual(form["category"], "scale")
-        self.assertIsNone(form["caged_shape"])
-        self.assertEqual(form["starting_finger"], 2)
-        self.assertEqual(form["display_label"], "2nd Finger Form (E-root)")
-        self.assertEqual(form["offsets"][5], [-1, 0, 2])
+def patched(base, **tab):
+    return {**base, "tab": {**base["tab"], **tab}}
 
-    def test_valid_a_root_scale_config_loads(self):
-        """A-root forms anchor at A-string fret 12 in the example key, so
-        offsets are relative to 12 and the silent low E derives to []."""
-        fingerings = load_temp(VALID_A_ROOT_SCALE_FORM)
-        form = fingerings["test-a-root-scale-form"]
-        self.assertEqual(form["category"], "scale")
-        self.assertEqual(form["anchor"], "root_low_a")
-        self.assertEqual(form["display_label"], "2nd Finger Form (A-root)")
-        self.assertEqual(form["offsets"][6], [])
-        self.assertEqual(form["offsets"][5], [0, 2])
-        self.assertEqual(form["offsets"][4], [-1, 0, 2])
-        self.assertEqual(form["offsets"][1], [-2, 0, 2])
 
-    def test_pentatonic_may_play_below_the_root(self):
-        """CAGED boxes span the whole position: low-E fret 3 (G) sounds
-        below the root A but is fine for a pentatonic form."""
-        ok = {**VALID_FORM, "tab": {**VALID_FORM["tab"], "E": [3, 5, 8]}}
-        fingerings = load_temp(ok)
-        self.assertEqual(fingerings["test-form"]["tab"]["E"], [3, 5, 8])
+def without(base, field):
+    return {k: v for k, v in base.items() if k != field}
 
-    def test_a_root_pentatonic_with_low_e_notes_below_root_loads(self):
-        """An A-string-anchored CAGED box still plays the low E string,
-        below the root in pitch — the finger-form rule must not apply."""
-        ok = {
-            "id": "test-a-root-pent",
-            "scale": "minor_pentatonic",
-            "name": "Test A-root Pentatonic",
-            "caged_shape": "G",
-            "anchor": "root_low_a",
-            "example_key": "A",
-            "tab": {
-                "E": [8, 10], "A": [10, 12], "D": [10, 12],
-                "G": [9, 12], "B": [10, 13], "e": [8, 10],
-            },
+
+def load(*forms, **kwargs):
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, data in enumerate(forms):
+            Path(tmp, f"form_{i}.yaml").write_text(yaml.safe_dump(data))
+        return theory.load_fingerings(tmp, **kwargs)
+
+
+def load_scales(data):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp, "scales.yaml")
+        path.write_text(yaml.safe_dump(data))
+        return theory.load_scales(path)
+
+
+class LoadableConfigTests(SimpleTestCase):
+    def test_valid_variants_load(self):
+        cases = {
+            "pentatonic": (PENT, "E Shape", None),
+            "scale": (SCALE, "2nd Finger Form (E-root)", 2),
+            "a-root": (A_ROOT, "2nd Finger Form (A-root)", 2),
+            "arpeggio, 1-note strings":
+                (ARPEGGIO, "1st Finger Form (E-root)", 1),
+            "chord 1st inv": (CHORD, "E Root Drop 2 (1st Inversion)", None),
+            "chord root position": (
+                {**patched(CHORD, E=[5, 9]), "scale": "major7_chord_0th_inv"},
+                "E Root Drop 2 (0th Inversion)", None),
+            "voiced arpeggio": (VOICED, "0th Inversion Form (D-root)", None),
+            "box plays below the root":
+                (patched(PENT, E=[3, 5, 8]), "E Shape", None),
+            "A-root box plays below the root": (
+                form("box", "minor_pentatonic",
+                     [[8, 10], [10, 12], [10, 12], [9, 12], [10, 13], [8, 10]],
+                     "root_low_a", caged_shape="G"), "G Shape", None),
+            "skipped string": (patched(PENT, e=[]), "E Shape", None),
+            "unsorted frets are sorted":
+                (patched(PENT, E=[8, 5]), "E Shape", None),
         }
-        fingerings = load_temp(ok)
-        form = fingerings["test-a-root-pent"]
-        self.assertEqual(form["tab"]["E"], [8, 10])
-        self.assertEqual(form["offsets"][6], [-4, -2])
-
-    def test_valid_arpeggio_config_with_1_note_strings_loads(self):
-        fingerings = load_temp(VALID_ARPEGGIO_FORM)
-        form = fingerings["test-arpeggio-form"]
-        self.assertEqual(form["category"], "arpeggio")
-        self.assertIsNone(form["caged_shape"])
-        self.assertEqual(form["starting_finger"], 1)
-        self.assertEqual(form["display_label"], "1st Finger Form (E-root)")
-        self.assertEqual(form["tab"]["E"], [5])
-        self.assertEqual(form["tab"]["D"], [7])
-
-    def test_valid_chord_config_loads(self):
-        fingerings = load_temp(VALID_CHORD_FORM)
-        form = fingerings["test-chord-form"]
-        self.assertEqual(form["category"], "chord")
-        self.assertIsNone(form["caged_shape"])
-        self.assertIsNone(form["starting_finger"])
-        self.assertEqual(form["display_label"], "E Root Drop 2 (1st Inversion)")
-        self.assertEqual(form["tab"]["E"], [9])
-
-    def test_valid_0th_inversion_chord_config_loads(self):
-        """0th inversion is root position: the anchor string's lowest note
-        is the root itself, same shape as an arpeggio finger form."""
-        root_position = {
-            **VALID_CHORD_FORM,
-            "id": "test-chord-form-0th",
-            "scale": "major7_chord_0th_inv",
-            "tab": {
-                "E": [5, 9], "A": [7], "D": [6, 7], "G": [6, 9],
-                "B": [9, 10], "e": [],
-            },
-        }
-        fingerings = load_temp(root_position)
-        form = fingerings["test-chord-form-0th"]
-        self.assertEqual(form["display_label"], "E Root Drop 2 (0th Inversion)")
-
-
-class VoicingArpeggioConfigTests(SimpleTestCase):
-    """Arpeggio scales may carry inversion + menu_group, but only as a pair."""
-
-    SCALE = {"name": "X Arpeggio", "intervals": [0, 4, 7, 11],
-             "category": "arpeggio"}
-
-    def load(self, **extra):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "scales.yaml"
-            path.write_text(yaml.safe_dump({"x": {**self.SCALE, **extra}}))
-            return theory.load_scales(path)
-
-    def test_pair_accepted(self):
-        scale = self.load(inversion=0, menu_group="drop_2")["x"]
-        self.assertEqual((scale["inversion"], scale["menu_group"]),
-                         (0, "drop_2"))
-
-    def test_half_a_pair_rejected(self):
-        for extra in ({"inversion": 0}, {"menu_group": "drop_2"}):
-            with self.subTest(extra=extra):
-                with self.assertRaises(theory.ConfigError):
-                    self.load(**extra)
-
-    def test_starting_finger_rejected(self):
-        form = dict(
-            theory.load_fingerings()["major7-drop2-arpeggio-d-root-0th-inv"])
-        raw = {k: form[k] for k in ("id", "scale", "name", "anchor", "tab")}
-        raw.update(example_key="A", starting_finger=1)
-        with self.assertRaisesMessage(theory.ConfigError, "starting_finger"):
-            load_temp(raw)
+        for name, (data, label, finger) in cases.items():
+            with self.subTest(name):
+                got = load(data)[data["id"]]
+                self.assertEqual(
+                    (got["display_label"], got["starting_finger"]),
+                    (label, finger))
+                self.assertEqual(
+                    got["tab"],
+                    {k: sorted(v) for k, v in data["tab"].items()})
 
 
 class BrokenConfigTests(SimpleTestCase):
-    """Deliberately broken configs must raise clear ConfigErrors."""
-
-    def load_broken(self, *forms):
-        with tempfile.TemporaryDirectory() as tmp:
-            write_forms(tmp, *forms)
-            theory.load_fingerings(tmp)  # expected to raise
-
-    def test_overlong_id_rejected(self):
-        """Every loadable id must fit within FORM_ID_MAX_LENGTH."""
-        bad = {**VALID_FORM, "id": "x" * (theory.FORM_ID_MAX_LENGTH + 1)}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        self.assertIn(str(theory.FORM_ID_MAX_LENGTH), str(ctx.exception))
-
-    def test_out_of_scale_fret_rejected(self):
-        # Fret 6 on the D string is G#, not in A minor pentatonic.
-        bad = {**VALID_FORM, "tab": {**VALID_FORM["tab"], "D": [5, 6]}}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        msg = str(ctx.exception)
-        self.assertIn("string D", msg)
-        self.assertIn("fret 6", msg)
-        self.assertIn("form_0.yaml", msg)
-
-    def test_incomplete_form_rejected_naming_missing_interval(self):
-        # Remove every note carrying interval 10 (b7, the note G) from the
-        # minor pent box: D string fret 5 and B string fret 8.
-        bad = {**VALID_FORM,
-               "tab": {**VALID_FORM["tab"], "D": [7], "B": [5]}}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        msg = str(ctx.exception)
-        self.assertIn("incomplete", msg)
-        self.assertIn("10", msg)
-        self.assertIn("minor_pentatonic", msg)
-
-    def test_incomplete_scale_form_rejected(self):
-        # Remove every note carrying interval 11 (the major 7th, G#) from
-        # the major-scale form: D string fret 6 and e string fret 4. All
-        # strings keep >= 1 note, so only completeness fails.
-        bad = {**VALID_SCALE_FORM,
-               "tab": {**VALID_SCALE_FORM["tab"], "D": [4, 7], "e": [5, 7]}}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        msg = str(ctx.exception)
-        self.assertIn("incomplete", msg)
-        self.assertIn("11", msg)
-
-    def test_fret_zero_rejected(self):
-        """Open strings don't transpose; frets must be >= 1."""
-        bad = {**VALID_FORM, "tab": {**VALID_FORM["tab"], "A": [0, 5, 7]}}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        self.assertIn(">= 1", str(ctx.exception))
-
-    def test_note_below_low_root_rejected(self):
-        """'Start on the root' (finger forms): low-E fret 2 (F#) is in
-        A major but sounds below the root A."""
-        bad = {**VALID_SCALE_FORM,
-               "tab": {**VALID_SCALE_FORM["tab"], "E": [2, 5, 7]}}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        msg = str(ctx.exception)
-        self.assertIn("below the low root", msg)
-        self.assertIn("fret 2", msg)
-
-    def test_note_below_a_string_root_rejected(self):
-        """For root_low_a finger forms the root is A-string fret 12; a
-        low-E note (fret 12 = E, in scale) still sounds below it."""
-        bad = {**VALID_A_ROOT_SCALE_FORM,
-               "tab": {**VALID_A_ROOT_SCALE_FORM["tab"], "E": [12]}}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        msg = str(ctx.exception)
-        self.assertIn("below the low root", msg)
-        self.assertIn("A-string fret 12", msg)
-
-    def test_root_missing_from_low_e_rejected(self):
-        """The low-E root (fret 5 in A) must be in the TAB."""
-        bad = {**VALID_FORM, "tab": {**VALID_FORM["tab"], "E": [8]}}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        self.assertIn("root", str(ctx.exception))
-        self.assertIn("string E", str(ctx.exception))
-
-    def test_root_missing_from_a_string_rejected(self):
-        """A root_low_a form must carry the root on the A string (fret 12
-        in the example key)."""
-        bad = {**VALID_A_ROOT_SCALE_FORM,
-               "tab": {**VALID_A_ROOT_SCALE_FORM["tab"], "A": [14]}}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        self.assertIn("root", str(ctx.exception))
-        self.assertIn("string A", str(ctx.exception))
-
-    def test_wrong_example_key_rejected(self):
-        for bad_key in ("C", "a", "", None, 5):
-            with self.subTest(example_key=bad_key):
+    def test_broken_forms_are_rejected_with_a_clear_message(self):
+        long_id = "x" * (theory.FORM_ID_MAX_LENGTH + 1)
+        numeric_keys = {**PENT, "tab": dict(zip(
+            range(6, 0, -1), PENT["tab"].values()))}
+        # (case, config, fragments the error must mention)
+        cases = [
+            ("not a mapping", ["x"], "mapping"),
+            ("legacy schema", {**PENT, "offsets": {}}, "legacy"),
+            *[(f"missing {f}", without(PENT, f), f) for f in
+              ("id", "scale", "name", "anchor", "example_key", "tab")],
+            ("blank id", {**PENT, "id": "  "}, "id"),
+            ("non-str id", {**PENT, "id": 5}, "id"),
+            ("long id", {**PENT, "id": long_id}, str(theory.FORM_ID_MAX_LENGTH)),
+            ("unknown scale", {**PENT, "scale": "nope"}, "nope"),
+            ("blank name", {**PENT, "name": " "}, "name"),
+            ("non-str name", {**PENT, "name": 5}, "name"),
+            ("unknown anchor", {**PENT, "anchor": "root_high_e"}, "anchor"),
+            *[(f"example_key {k!r}", {**PENT, "example_key": k}, "example_key")
+              for k in ("C", "a", "", None, 5)],
+            ("no caged_shape", without(PENT, "caged_shape"), "caged_shape"),
+            *[(f"caged_shape {s!r}", {**PENT, "caged_shape": s}, "caged_shape")
+              for s in ("X", "e", "", 5, None)],
+            ("finger on box", {**PENT, "starting_finger": 1},
+             "starting_finger", "forbidden"),
+            *[(f"no finger: {b['id']}", without(b, "starting_finger"),
+               "starting_finger") for b in (SCALE, ARPEGGIO)],
+            *[(f"finger {f!r}", {**SCALE, "starting_finger": f},
+               "starting_finger") for f in (0, 5, -1, "2", 2.0, True, None)],
+            *[(f"shape on {b['id']}", {**b, "caged_shape": "E"},
+               "caged_shape", "forbidden")
+              for b in (SCALE, ARPEGGIO, CHORD, VOICED)],
+            *[(f"finger on {b['id']}", {**b, "starting_finger": 2},
+               "starting_finger", "forbidden") for b in (CHORD, VOICED)],
+            ("extra string", patched(PENT, C=[5]), "tab"),
+            ("numeric string keys", numeric_keys, "tab"),
+            ("missing string", {**PENT, "tab": without(PENT["tab"], "E")},
+             "tab"),
+            ("tab not a mapping", {**PENT, "tab": [5]}, "tab"),
+            ("frets not a list", patched(PENT, D=5), "string D"),
+            ("non-int fret", patched(PENT, D=[5, "7"]), "string D"),
+            ("open string", patched(PENT, A=[0, 5, 7]), ">= 1", "fret 0"),
+            ("no notes", patched(PENT, **{s: [] for s in "EADGBe"}),
+             "no notes"),
+            ("span", patched(PENT, E=[5, 12]), "span", "8 frets"),
+            ("below low-E root", patched(SCALE, E=[2, 5, 7]),
+             "below the low root", "fret 2"),
+            ("below A root", patched(A_ROOT, E=[12]),
+             "below the low root", "A-string fret 12"),
+            ("no root on E", patched(PENT, E=[8]), "root", "string E"),
+            ("empty anchor string", patched(PENT, E=[]), "root"),
+            ("no root on A", patched(A_ROOT, A=[14]), "root", "string A"),
+            ("bass off anchor string",
+             {**patched(CHORD, E=[5], A=[1], D=[], G=[], B=[]),
+              "anchor": "root_low_a"}, "anchor string"),
+            ("wrong inversion", {**CHORD, "scale": "major7_chord_2nd_inv"},
+             "inversion"),
+            ("out of scale", patched(PENT, D=[5, 6]),
+             "string D", "fret 6", "form_0.yaml"),
+            ("incomplete box", patched(PENT, D=[7], B=[5]),
+             "incomplete", "[10]", "minor_pentatonic"),
+            ("incomplete scale", patched(SCALE, D=[4, 7], e=[5, 7]),
+             "incomplete", "[11]"),
+        ]
+        for name, data, *fragments in cases:
+            with self.subTest(name):
                 with self.assertRaises(theory.ConfigError) as ctx:
-                    self.load_broken({**VALID_FORM, "example_key": bad_key})
-                self.assertIn("example_key", str(ctx.exception))
+                    load(data)
+                for fragment in fragments:
+                    self.assertIn(fragment, str(ctx.exception))
 
-    def test_caged_shape_missing_for_pentatonic_rejected(self):
-        form = dict(VALID_FORM)
-        del form["caged_shape"]
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(form)
-        self.assertIn("caged_shape", str(ctx.exception))
+    def test_directory_level_errors(self):
+        for name, forms, fragment in (("duplicate id", (PENT, PENT), "duplicate"),
+                                      ("empty dir", (), "No fingering")):
+            with self.subTest(name):
+                with self.assertRaisesMessage(theory.ConfigError, fragment):
+                    load(*forms)
 
-    def test_caged_shape_invalid_letter_rejected(self):
-        for bad_shape in ("X", "e", "", 5, None):
-            with self.subTest(shape=bad_shape):
-                with self.assertRaises(theory.ConfigError):
-                    self.load_broken({**VALID_FORM, "caged_shape": bad_shape})
-
-    def test_starting_finger_forbidden_for_pentatonic_rejected(self):
-        bad = {**VALID_FORM, "starting_finger": 1}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        self.assertIn("starting_finger", str(ctx.exception))
-        self.assertIn("forbidden", str(ctx.exception))
-
-    def test_starting_finger_missing_for_scale_rejected(self):
-        form = dict(VALID_SCALE_FORM)
-        del form["starting_finger"]
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(form)
-        self.assertIn("starting_finger", str(ctx.exception))
-
-    def test_starting_finger_out_of_range_rejected(self):
-        for bad_finger in (0, 5, -1, "2", 2.0, True, None):
-            with self.subTest(finger=bad_finger):
-                with self.assertRaises(theory.ConfigError):
-                    self.load_broken(
-                        {**VALID_SCALE_FORM, "starting_finger": bad_finger})
-
-    def test_caged_shape_forbidden_for_scale_rejected(self):
-        bad = {**VALID_SCALE_FORM, "caged_shape": "E"}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        self.assertIn("caged_shape", str(ctx.exception))
-        self.assertIn("forbidden", str(ctx.exception))
-
-    def test_caged_shape_forbidden_for_arpeggio_rejected(self):
-        bad = {**VALID_ARPEGGIO_FORM, "caged_shape": "E"}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        self.assertIn("caged_shape", str(ctx.exception))
-        self.assertIn("forbidden", str(ctx.exception))
-
-    def test_starting_finger_missing_for_arpeggio_rejected(self):
-        form = dict(VALID_ARPEGGIO_FORM)
-        del form["starting_finger"]
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(form)
-        self.assertIn("starting_finger", str(ctx.exception))
-
-    def test_starting_finger_forbidden_for_chord_rejected(self):
-        bad = {**VALID_CHORD_FORM, "starting_finger": 2}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        self.assertIn("starting_finger", str(ctx.exception))
-        self.assertIn("forbidden", str(ctx.exception))
-
-    def test_caged_shape_forbidden_for_chord_rejected(self):
-        bad = {**VALID_CHORD_FORM, "caged_shape": "E"}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        self.assertIn("caged_shape", str(ctx.exception))
-        self.assertIn("forbidden", str(ctx.exception))
-
-    def test_chord_bass_note_off_anchor_string_rejected(self):
-        """anchor=root_low_a but the lowest-sounding note (low E fret 5,
-        absolute pitch below A-string fret 1) is on the low E string —
-        the anchor string must carry this inversion's bass note."""
-        bad = {
-            **VALID_CHORD_FORM,
-            "anchor": "root_low_a",
-            "tab": {"E": [5], "A": [1], "D": [], "G": [], "B": [], "e": []},
-        }
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        self.assertIn("anchor string", str(ctx.exception))
-
-    def test_chord_bass_note_wrong_inversion_rejected(self):
-        """VALID_CHORD_FORM's bass note is the 3rd (interval 4) — correct
-        for major7_chord_1st_inv. Declaring it 2nd inversion instead
-        (bass should be the 5th, interval 7) must be rejected."""
-        bad = {**VALID_CHORD_FORM, "scale": "major7_chord_2nd_inv"}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        self.assertIn("inversion", str(ctx.exception))
-
-    def test_bad_string_label_rejected(self):
-        bad = {**VALID_FORM, "tab": {**VALID_FORM["tab"], "C": [5]}}
-        with self.assertRaises(theory.ConfigError):
-            self.load_broken(bad)
-
-    def test_numeric_string_keys_rejected(self):
-        """The old numeric 6..1 string keys are not valid TAB labels."""
-        bad = {**VALID_FORM,
-               "tab": {i: frets for i, frets in
-                       zip((6, 5, 4, 3, 2, 1), VALID_FORM["tab"].values())}}
-        with self.assertRaises(theory.ConfigError):
-            self.load_broken(bad)
-
-    def test_missing_string_rejected(self):
-        """Every string label must be present (an explicit [] marks a
-        skipped string; a missing label is a typo)."""
-        tab = dict(VALID_FORM["tab"])
-        del tab["E"]
-        with self.assertRaises(theory.ConfigError):
-            self.load_broken({**VALID_FORM, "tab": tab})
-
-    def test_empty_high_e_list_allowed(self):
-        """A form may skip a string with an explicit [] (e.g. the maj7
-        arpeggio E shape plays nothing on high e)."""
-        ok = {**VALID_FORM, "tab": {**VALID_FORM["tab"], "e": []}}
-        fingerings = load_temp(ok)
-        form = fingerings["test-form"]
-        self.assertEqual(form["tab"]["e"], [])
-        self.assertEqual(form["offsets"][1], [])
-
-    def test_empty_low_e_list_rejected_root_must_be_present(self):
-        """An empty low E can never hold the root, so it still fails."""
-        bad = {**VALID_FORM, "tab": {**VALID_FORM["tab"], "E": []}}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        self.assertIn("root", str(ctx.exception))
-
-    def test_all_strings_empty_rejected(self):
-        bad = {**VALID_FORM,
-               "tab": {label: [] for label in VALID_FORM["tab"]}}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        self.assertIn("no notes", str(ctx.exception))
-
-    def test_span_over_six_frets_rejected(self):
-        # Fret 12 on the low E is E, in-scale for A minor pentatonic, so
-        # only the span check can catch it.
-        bad = {**VALID_FORM, "tab": {**VALID_FORM["tab"], "E": [5, 12]}}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(bad)
-        self.assertIn("span", str(ctx.exception))
-
-    def test_unknown_scale_ref_rejected(self):
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken({**VALID_FORM, "scale": "does_not_exist"})
-        self.assertIn("does_not_exist", str(ctx.exception))
-
-    def test_duplicate_id_rejected(self):
-        other = {**VALID_FORM, "name": "Same id, different file"}
-        with self.assertRaises(theory.ConfigError) as ctx:
-            self.load_broken(VALID_FORM, other)
-        self.assertIn("duplicate", str(ctx.exception).lower())
-
-    def test_missing_required_fields_rejected(self):
-        for field in ("id", "scale", "name", "anchor", "example_key", "tab"):
-            form = dict(VALID_FORM)
-            del form[field]
-            with self.subTest(missing=field):
-                with self.assertRaises(theory.ConfigError) as ctx:
-                    self.load_broken(form)
-                self.assertIn(field, str(ctx.exception))
-
-    def test_empty_id_rejected(self):
-        with self.assertRaises(theory.ConfigError):
-            self.load_broken({**VALID_FORM, "id": "  "})
-
-    def test_non_int_frets_rejected(self):
-        bad = {**VALID_FORM, "tab": {**VALID_FORM["tab"], "D": [5, "7"]}}
-        with self.assertRaises(theory.ConfigError):
-            self.load_broken(bad)
-
-    def test_unknown_anchor_rejected(self):
-        with self.assertRaises(theory.ConfigError):
-            self.load_broken({**VALID_FORM, "anchor": "root_high_e"})
-
-    def test_empty_dir_rejected(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(theory.ConfigError):
-                theory.load_fingerings(tmp)
+    def test_scale_definitions(self):
+        good = {"name": "X", "intervals": [0, 4, 7, 11], "category": "arpeggio"}
+        voiced = {**good, "inversion": 0, "menu_group": "drop_2"}
+        for spec in (good, voiced, {**voiced, "category": "chord"}):
+            with self.subTest(ok=spec):
+                self.assertEqual(
+                    load_scales({"x": spec})["x"],
+                    {"inversion": None, "menu_group": None, **spec})
+        bad = [
+            ({}, "non-empty mapping"),
+            (["x"], "non-empty mapping"),
+            ({"x": "y"}, "must be a mapping"),
+            *[({"x": {**good, **patch}}, field) for field, patch in (
+                ("name", {"name": ""}), ("name", {"name": 5}),
+                ("intervals", {"intervals": []}),
+                ("intervals", {"intervals": "047"}),
+                ("intervals", {"intervals": [0, 12]}),
+                ("intervals", {"intervals": [-1]}),
+                ("category", {"category": "mode"}),
+                ("menu_group", {"inversion": 0}),
+                ("inversion", {"menu_group": "drop_2"}))],
+            *[({"x": {**voiced, **patch}}, field) for field, patch in (
+                ("inversion", {"inversion": 4}),
+                ("inversion", {"inversion": -1}),
+                ("inversion", {"inversion": "0"}),
+                ("menu_group", {"menu_group": "drop_4"}))],
+            *[({"x": {**good, "category": "chord", **patch}}, field)
+              for field, patch in (("inversion", {"menu_group": "drop_2"}),
+                                   ("menu_group", {"inversion": 0}))],
+            *[({"x": {**good, "category": "scale", field: value}}, field)
+              for field, value in (("inversion", 0), ("menu_group", "drop_2"))],
+        ]
+        for data, fragment in bad:
+            with self.subTest(bad=data):
+                with self.assertRaisesMessage(theory.ConfigError, fragment):
+                    load_scales(data)

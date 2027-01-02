@@ -1,345 +1,224 @@
 """Tests for the page and API endpoints."""
 
-from collections import Counter
 import itertools
+import random
 import re
+from collections import Counter
 from unittest import mock
 
-from django.test import SimpleTestCase, TestCase
-
-import random
+from django.test import SimpleTestCase
 
 from practice import theory, views
 
-ROUND_KEYS = {"scale", "key", "direction", "form_id",
-              "category", "display_label", "caged_shape", "starting_finger",
+ROUND_KEYS = {"scale", "key", "direction", "form_id", "category",
+              "display_label", "caged_shape", "starting_finger",
               "window_start", "notes"}
-NOTE_KEYS = {"string", "fret", "pitch_class", "note_name", "is_root"}
+SEVENTHS = ("major7", "minor7", "dominant7", "minor7b5", "diminished7")
+CHORDS = {infix: ",".join(
+    f"{chord}{infix}_chord_{nth}_inv"
+    for chord in SEVENTHS for nth in ("0th", "1st", "2nd", "3rd"))
+    for infix in ("", "_drop3")}
+
+# Start-menu checkboxes in page order: (heading, label, scale ids).
+MENU = [
+    ("Scales", "Pentatonic Scales", "major_pentatonic,minor_pentatonic"),
+    ("Scales", "Major Scale", "major_scale"),
+    ("Scales", "Natural Minor Scale", "natural_minor_scale"),
+    ("Arpeggios", "Diatonic 7", "major7_arpeggio,minor7_arpeggio,"
+     "dominant7_arpeggio,minor7b5_arpeggio"),
+    ("Arpeggios", "Diminished 7", "diminished7_arpeggio"),
+    ("Arpeggios", "Drop 2", ",".join(
+        [f"{chord}_drop2_arpeggio" for chord in SEVENTHS]
+        + ["major7_drop2_arpeggio_2nd_inv", "dominant7_drop2_arpeggio_2nd_inv",
+           "minor7_drop2_arpeggio_1st_inv"])),
+    ("Chord Inv.", "Drop 2", CHORDS[""]),
+    ("Chord Inv.", "Drop 3", CHORDS["_drop3"]),
+]
+
+# Literal markup the page (and app.js) relies on, in page order.
+PAGE = [
+    "<title>ScaleRunner</title>",
+    '<h1 class="app-title" title="Back to menu">',
+    'aria-label="ScaleRunner"', ">Scale</tspan>", ">Runner</tspan>",
+    'id="start-screen"', 'aria-label="Timer length"', 'id="timer-1"',
+    'id="strings-6"', 'id="strings-7"', 'title="Coming soon"', ">soon</span>",
+    ">Practice Exercises</span>", ">Scales</button>", ">Arpeggios</button>",
+    ">Chord Inv.</button>", 'id="start-wrap"', 'id="exercise-hint"',
+    "Pick at least one exercise", 'id="start-btn"', "Tip: during a round",
+    "for correct", "for incorrect", 'id="round-label"',
+    'id="round-direction"', 'id="tab"',
+]
 
 
-class IndexPageTests(TestCase):
-    def test_index_renders_start_screen(self):
-        resp = self.client.get("/")
-        self.assertEqual(resp.status_code, 200)
-        html = resp.content.decode()
-        self.assertIn('id="start-screen"', html)
-        self.assertIn('aria-label="Timer length"', html)
-        self.assertIn('id="start-btn"', html)
-        # 7-string is still promised (hover hint on the disabled segment).
-        self.assertIn('title="Coming soon"', html)
-        # The title h1 is the click-to-menu hook wrapping the SVG wordmark.
-        self.assertIn("<title>ScaleRunner</title>", html)
-        self.assertIn('<h1 class="app-title" title="Back to menu">', html)
-        self.assertIn('aria-label="ScaleRunner"', html)
-        self.assertIn('role="img"', html)
-        self.assertIn(">Scale</tspan>", html)
-        self.assertIn(">Runner</tspan>", html)
+class IndexPageTests(SimpleTestCase):
+    def setUp(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.html = response.content.decode()
 
-    def test_index_has_round_header_hooks(self):
-        """Round header slots + keyboard tip on the start menu."""
-        html = self.client.get("/").content.decode()
-        self.assertIn('id="round-label"', html)
-        self.assertIn('id="round-direction"', html)
-        self.assertIn("Tip: during a round", html)
-        self.assertIn("for correct", html)
-        self.assertIn("for incorrect", html)
-        self.assertIn('id="tab"', html)
+    def test_markup_present_and_in_order(self):
+        positions = [self.html.find(fragment) for fragment in PAGE]
+        self.assertNotIn(-1, positions,
+                         [f for f in PAGE if f not in self.html])
+        self.assertEqual(positions, sorted(positions))
 
-    def test_index_strings_segmented_control(self):
-        """6 is the checked default; 7 is disabled with a soon badge."""
-        html = self.client.get("/").content.decode()
-        self.assertIn('role="radiogroup"', html)
-        six = html.index('id="strings-6"')
-        seven = html.index('id="strings-7"')
-        self.assertIn('value="6"', html[six:six + 80])
-        self.assertIn("checked", html[six:six + 80])
-        self.assertIn('value="7"', html[seven:seven + 80])
-        self.assertIn("disabled", html[seven:seven + 80])
-        self.assertIn(">soon</span>", html)
+    def test_control_defaults(self):
+        for element_id, attributes in (
+                ("strings-6", ('value="6"', "checked")),
+                ("strings-7", ('value="7"', "disabled")),
+                ("exercise-hint", ("hidden",))):
+            with self.subTest(element_id):
+                tag = re.search(rf'<[^<>]*id="{element_id}"[^<>]*>', self.html)
+                for attribute in attributes:
+                    self.assertIn(attribute, tag[0])
+        self.assertIn('role="radiogroup"', self.html)
+        self.assertIn('role="img"', self.html)
 
-    @staticmethod
-    def playable_scale_ids():
-        """Scale ids with at least one form, i.e. those the picker offers."""
-        return {form["scale"] for form in theory.load_fingerings().values()}
-
-    PENTATONIC = ("major_pentatonic", "minor_pentatonic")
-    DIATONIC_7 = ("major7_arpeggio", "minor7_arpeggio",
-                  "dominant7_arpeggio", "minor7b5_arpeggio")
-
-    @staticmethod
-    def menu_items(html):
-        """(value, label) for every exercise checkbox, in page order."""
-        return re.findall(
+    def test_exercise_menu_is_exact(self):
+        """Every playable scale exactly once, grouped, labelled and checked."""
+        found = re.findall(
+            r'class="group-toggle"[^>]*>([^<]*)</button>|'
             r'class="exercise-checkbox"\s+value="([^"]*)"[^>]*checked>'
-            r'.*?class="exercise-name">([^<]*)</span>', html, re.S)
-
-    DROP_2_ARPEGGIOS = tuple(
-        f"{chord}_drop2_arpeggio" for chord in (
-            "major7", "minor7", "dominant7", "minor7b5", "diminished7")) + tuple(
-        f"{chord}_drop2_arpeggio_{inv}_inv" for chord, inv in (
-            ("major7", "2nd"), ("dominant7", "2nd"), ("minor7", "1st")))
-
-    def test_index_scale_and_arpeggio_items(self):
-        """Exact Scales + Arpeggios checkboxes, in order."""
-        items = self.menu_items(self.client.get("/").content.decode())
-        # "Drop 2" is under both headings; drop the Chord Inv. ones.
-        chord_count = 2
-        non_chord = items[:-chord_count]
-        self.assertEqual(non_chord, [
-            (",".join(self.PENTATONIC), "Pentatonic Scales"),
-            ("major_scale", "Major Scale"),
-            ("natural_minor_scale", "Natural Minor Scale"),
-            (",".join(self.DIATONIC_7), "Diatonic 7"),
-            ("diminished7_arpeggio", "Diminished 7"),
-            (",".join(self.DROP_2_ARPEGGIOS), "Drop 2"),
-        ])
-
-    def test_index_covers_every_playable_scale_once(self):
-        """Bundling must not drop or duplicate anything tested."""
-        items = self.menu_items(self.client.get("/").content.decode())
-        ids = [i for value, _ in items for i in value.split(",")]
-        self.assertEqual(sorted(ids), sorted(self.playable_scale_ids()))
-
-    def test_index_exercise_group_order(self):
-        html = self.client.get("/").content.decode()
-        order = [html.index(f">{label}</button>")
-                 for label in ("Scales", "Arpeggios", "Chord Inv.")]
-        self.assertEqual(order, sorted(order))
-
-    def test_index_chord_scales_bundled_by_menu_group(self):
-        """One checkbox per menu_group, valued with that group's scale ids."""
-        html = self.client.get("/").content.decode()
-        chord_inv_at = html.index(">Chord Inv.</button>")
-        section_end = html.index('id="start-wrap"', chord_inv_at)
-        section = html[chord_inv_at:section_end]
-        self.assertNotIn("Major 7 Chord", html)
-        self.assertNotIn("Core Diatonic", html)
-        self.assertLess(section.index(">Drop 2</span>"),
-                        section.index(">Drop 3</span>"))
-        scales = theory.load_scales()
-        for menu_group, label in (("drop_2", "Drop 2"), ("drop_3", "Drop 3")):
-            with self.subTest(menu_group=menu_group):
-                name_at = section.index(f">{label}</span>")
-                start = section.rindex('value="', 0, name_at) + len('value="')
-                ids = section[start:section.index('"', start)].split(",")
-                expected = [s for s, spec in scales.items()
-                            if spec["category"] == "chord"
-                            and spec["category"] == "chord"
-                            and spec["menu_group"] == menu_group]
-                self.assertEqual(sorted(ids), sorted(expected))
-
-    def test_index_exercise_hint_and_headings(self):
-        html = self.client.get("/").content.decode()
-        idx = html.index('id="exercise-hint"')
-        self.assertIn("hidden", html[idx:idx + 120])  # hidden by default
-        self.assertIn("Pick at least one exercise", html)
-        self.assertIn(">Practice Exercises</span>", html)
-
-    def test_index_panel_order(self):
-        """Timer -> Strings -> Practice Exercises -> Start."""
-        html = self.client.get("/").content.decode()
-        order = [html.index('id="timer-1"'),
-                 html.index('id="strings-6"'),
-                 html.index("Practice Exercises"),
-                 html.index('id="start-btn"')]
-        self.assertEqual(order, sorted(order))
-
-
-class ValidRoundMixin:
-    """Full-schema validation of one /api/round/ payload, shared by the
-    plain round tests and the ?scales= filter tests."""
-
-    def assert_valid_round(self, data):
-        fingerings = theory.load_fingerings()
-        scales = theory.load_scales()
-
-        self.assertEqual(set(data), ROUND_KEYS)
-        self.assertIn(data["scale"], theory.scale_names())
-        self.assertIn(data["key"], theory.VALID_KEYS)
-        # Chord Inv. rounds carry no direction (all notes reveal at once).
-        if data["category"] == "chord":
-            self.assertIsNone(data["direction"])
-        else:
-            self.assertIn(data["direction"], theory.DIRECTIONS)
-        self.assertIn(data["form_id"], fingerings)
-
-        form = fingerings[data["form_id"]]
-        self.assertEqual(data["scale"], scales[form["scale"]]["name"])
-
-        self.assertIn(data["category"], theory.CATEGORIES)
-        self.assertEqual(data["category"], form["category"])
-        self.assertEqual(data["display_label"], form["display_label"])
-        self.assertEqual(data["caged_shape"], form["caged_shape"])
-        self.assertEqual(data["starting_finger"], form["starting_finger"])
-        if data["category"] == "pentatonic":
-            self.assertIsInstance(data["caged_shape"], str)
-            self.assertIn(data["caged_shape"], theory.CAGED_SHAPES)
-            self.assertIsNone(data["starting_finger"])
-            self.assertEqual(data["display_label"],
-                             f"{data['caged_shape']} Shape")
-        elif data["category"] == "chord":
-            self.assertIsNone(data["caged_shape"])
-            self.assertIsNone(data["starting_finger"])
-            root_label = {"root_low_e": "E", "root_low_a": "A",
-                          "root_low_d": "D"}[form["anchor"]]
-            inversion = scales[form["scale"]]["inversion"]
-            voicing = theory.MENU_GROUP_LABELS[scales[form["scale"]]["menu_group"]]
-            self.assertEqual(
-                data["display_label"],
-                f"{root_label} Root {voicing} ({theory.ordinal(inversion)} Inversion)")
-        elif "drop2" in data["form_id"]:
-            self.assertIsNone(data["caged_shape"])
-            self.assertIsNone(data["starting_finger"])
-            self.assertEqual(data["display_label"],
-                             f"{theory.ordinal(scales[form['scale']]['inversion'])} "
-                             "Inversion Form (D-root)")
-        else:
-            self.assertIsNone(data["caged_shape"])
-            self.assertIsInstance(data["starting_finger"], int)
-            self.assertIn(data["starting_finger"], (1, 2, 3, 4))
-            root_label = {"root_low_e": "E",
-                          "root_low_a": "A"}[form["anchor"]]
-            self.assertEqual(
-                data["display_label"],
-                f"{theory.ordinal(data['starting_finger'])} Finger Form "
-                f"({root_label}-root)")
-
-        # window_start is the lowest fret after octave normalisation.
-        self.assertGreaterEqual(data["window_start"], 1)
-        self.assertLessEqual(data["window_start"], 12)
-
-        # Notes: non-empty, exact key set, correct types, valid values.
-        self.assertIsInstance(data["notes"], list)
-        self.assertGreater(len(data["notes"]), 0)
-        for note in data["notes"]:
-            self.assertEqual(set(note), NOTE_KEYS)
-            self.assertIsInstance(note["string"], int)
-            self.assertIsInstance(note["fret"], int)
-            self.assertIsInstance(note["pitch_class"], int)
-            self.assertIsInstance(note["note_name"], str)
-            self.assertIsInstance(note["is_root"], bool)
-            self.assertIn(note["string"], (1, 2, 3, 4, 5, 6))
-            self.assertGreaterEqual(note["fret"], 1)
-            # Sharp names for sharp/natural keys, diatonic flats for flat
-            # keys; either must match the pitch class.
-            self.assertEqual(note["pitch_class"],
-                             theory.note_name_to_pc(note["note_name"]))
-            if data["key"] in theory.FLAT_KEYS:
-                self.assertNotIn("#", note["note_name"])
+            r'.*?class="exercise-name">([^<]*)</span>', self.html, re.S)
+        items, heading = [], None
+        for title, value, label in found:
+            if title:
+                heading = title
             else:
-                self.assertEqual(note["note_name"],
-                                 theory.NOTE_NAMES[note["pitch_class"]])
-        self.assertEqual(data["window_start"],
-                         min(n["fret"] for n in data["notes"]))
-
-        # Payload must match a direct resolution of the same form + key.
-        window_start, notes = theory.resolve_form(data["form_id"], data["key"])
-        self.assertEqual(data["window_start"], window_start)
-        self.assertEqual(data["notes"], notes)
+                items.append((heading, label, value))
+        self.assertEqual(items, MENU)
+        self.assertEqual(
+            sorted(i for *_, value in MENU for i in value.split(",")),
+            sorted({f["scale"] for f in theory.load_fingerings().values()}))
 
 
-class RoundApiTests(ValidRoundMixin, TestCase):
-    def test_round_ok_and_shape(self):
-        resp = self.client.get("/api/round/")
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp["Content-Type"], "application/json")
-        self.assert_valid_round(resp.json())
+class ApiMixin:
+    def get_round(self, scales=None):
+        """One successful, fully validated round."""
+        response = self.client.get(
+            "/api/round/", {} if scales is None else {"scales": scales})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/json")
+        data = response.json()
+        self.assertEqual(set(data), ROUND_KEYS)
+        form = theory.load_fingerings()[data["form_id"]]
+        for field in ("category", "display_label", "caged_shape",
+                      "starting_finger"):
+            self.assertEqual(data[field], form[field])
+        self.assertEqual(data["scale"],
+                         theory.load_scales()[form["scale"]]["name"])
+        # Chords reveal all notes at once, so carry no direction.
+        self.assertIn(data["direction"], [None] if form["category"] == "chord"
+                      else theory.DIRECTIONS)
+        # resolve_form is verified exhaustively in test_theory.
+        self.assertEqual(
+            (data["window_start"], data["notes"]),
+            theory.resolve_form(data["form_id"], data["key"]))
+        return data
 
-    def test_round_randomisation_stays_in_domain(self):
+
+class RoundApiTests(ApiMixin, SimpleTestCase):
+    def test_unfiltered_rounds_cover_the_whole_domain(self):
         # Coupon collector: 40 expected hits for the rarest form keeps
         # P(never drawn) negligible.
-        parent_sizes = Counter(
-            views.PARENT_BY_CATEGORY[form["category"]]
-            for form in theory.load_fingerings().values())
-        draws = len(parent_sizes) * max(parent_sizes.values()) * 40
-        seen = {"scales": set(), "directions": set(), "forms": set(),
-                "keys": set(), "categories": set()}
-        for _ in range(draws):
-            resp = self.client.get("/api/round/")
-            self.assertEqual(resp.status_code, 200)
-            data = resp.json()
-            self.assert_valid_round(data)
-            seen["scales"].add(data["scale"])
-            seen["directions"].add(data["direction"])
-            seen["forms"].add(data["form_id"])
-            seen["keys"].add(data["key"])
-            seen["categories"].add(data["category"])
-        self.assertEqual(seen["categories"],
-                         {"scale", "arpeggio", "pentatonic", "chord"})
-        # Chord rounds have a null direction.
-        self.assertEqual(seen["directions"], {"Ascending", "Descending", None})
-        self.assertEqual(seen["forms"], set(theory.load_fingerings()))
-        self.assertGreaterEqual(len(seen["keys"]), 5)
-        # Both accidental spellings get served (flat/sharp coin flip).
-        self.assertTrue(seen["keys"] & set(theory.FLAT_KEYS))
-        self.assertTrue(seen["keys"] & set(theory.SHARP_TO_FLAT))
-        self.assertEqual(seen["scales"], {
-            "Major Scale", "Natural Minor Scale",
-            "Major 7 Arpeggio", "Dominant 7 Arpeggio",
-            "Minor 7 Arpeggio", "Minor 7b5 Arpeggio",
-            "Diminished 7 Arpeggio",
-            "Major Pentatonic", "Minor Pentatonic",
-            "Major 7 Chord", "Minor 7 Chord", "Dominant 7 Chord",
-            "Minor 7b5 Chord", "Diminished 7 Chord",
-        })
+        sizes = Counter(views.PARENT_BY_CATEGORY[f["category"]]
+                        for f in theory.load_fingerings().values())
+        rounds = [self.get_round()
+                  for _ in range(len(sizes) * max(sizes.values()) * 40)]
+        self.assertEqual({r["form_id"] for r in rounds},
+                         set(theory.load_fingerings()))
+        self.assertEqual({r["direction"] for r in rounds},
+                         {*theory.DIRECTIONS, None})
+        self.assertEqual({r["key"] for r in rounds}, set(theory.VALID_KEYS))
+        self.assertEqual(theory.DIRECTIONS, ["Ascending", "Descending"])
 
-    def test_round_rejects_post(self):
-        resp = self.client.post("/api/round/")
-        self.assertEqual(resp.status_code, 405)
+    def test_post_is_rejected(self):
+        for url in ("/api/round/", "/api/round/?scales=major_scale"):
+            with self.subTest(url):
+                self.assertEqual(self.client.post(url).status_code, 405)
 
 
-# Synthetic chord form, independent of the shipped configs.
-_CHORD_FORM_RAW = {
-    "id": "test-chord-form",
-    "scale": "major7_chord_1st_inv",
-    "name": "Test Chord Form",
-    "anchor": "root_low_e",
-    "example_key": "A",
-    "tab": {
-        "E": [9], "A": [7], "D": [6, 7], "G": [6, 9], "B": [9, 10], "e": [],
-    },
-}
+class RoundFilterTests(ApiMixin, SimpleTestCase):
+    def forms_of(self, *scale_ids):
+        return {form_id for form_id, form in theory.load_fingerings().items()
+                if form["scale"] in scale_ids}
+
+    def test_filter_serves_exactly_the_requested_forms(self):
+        cases = {
+            "major_pentatonic": ("major_pentatonic",),
+            "major_scale,minor7_arpeggio": ("major_scale", "minor7_arpeggio"),
+            "major_scale,major_scale": ("major_scale",),
+            "major_scale,": ("major_scale",),
+            # Formless ids alongside a playable one are harmless.
+            "major_arpeggio,major_scale": ("major_scale",),
+        }
+        for param, scale_ids in cases.items():
+            with self.subTest(param):
+                seen = {self.get_round(param)["form_id"] for _ in range(100)}
+                self.assertEqual(seen, self.forms_of(*scale_ids))
+
+    def test_every_scale_id_alone(self):
+        """Playable ids serve rounds; formless ids are a 400, never a 500."""
+        for scale_id in theory.load_scales():
+            with self.subTest(scale=scale_id):
+                if self.forms_of(scale_id):
+                    form_id = self.get_round(scale_id)["form_id"]
+                    self.assertIn(form_id, self.forms_of(scale_id))
+                else:
+                    response = self.client.get(
+                        f"/api/round/?scales={scale_id}")
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn(scale_id,
+                                  response.json()["errors"]["scales"])
+        self.get_round(",".join(theory.load_scales()))
+
+    def test_bad_filters_are_400_naming_the_problem(self):
+        cases = {
+            "": "non-empty", ",,": "non-empty",
+            "phrygian": "phrygian", "major scale": "major scale",
+            "MAJOR_SCALE": "MAJOR_SCALE", "%20": "%20",
+            "x" * 500: "x" * 500, "мажор": "мажор",
+            "major_scale,phrygian,nope": "['nope', 'phrygian'] (known: ",
+        }
+        for param, fragment in cases.items():
+            with self.subTest(param[:30]):
+                response = self.client.get("/api/round/", {"scales": param})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(fragment, response.json()["errors"]["scales"])
+
+    def test_draw_uses_only_the_filtered_pool(self):
+        expected = [f for f, form in theory.load_fingerings().items()
+                    if form["scale"] == "minor_pentatonic"]
+        with mock.patch("practice.views.random.choice",
+                        side_effect=random.choice) as spy:
+            self.client.get("/api/round/?scales=minor_pentatonic")
+        pools = [c.args[0] for c in spy.call_args_list
+                 if c.args[0] is not theory.KEYS
+                 and c.args[0] is not theory.DIRECTIONS]
+        # Parent draw, then form draw.
+        self.assertEqual(pools, [[expected], expected])
 
 
-# Captured before any patching, so the side_effect can't call itself.
-_BASE_FINGERINGS = dict(theory.load_fingerings())
-_CHORD_FORM = theory._validate_fingering(
-    dict(_CHORD_FORM_RAW), theory.FINGERINGS_DIR / "fake.yaml",
-    theory.load_scales())
+class RoundKeySpellingTests(ApiMixin, SimpleTestCase):
+    def test_accidental_keys_flip_to_flats_half_the_time(self):
+        """Every key x both sides of the coin; naturals never toss it."""
+        for key in theory.KEYS:
+            for coin in (0.0, 0.49999, 0.5, 0.99999):
+                with self.subTest(key=key, coin=coin):
+                    def choose(seq, key=key):
+                        return key if seq is theory.KEYS else seq[0]
 
-
-def _chord_fingerings(*args, **kwargs):
-    """Real shipped forms + one synthetic chord form, alone on its scale
-    (excludes real forms of that scale so ?scales= stays deterministic)."""
-    base = {form_id: form for form_id, form in _BASE_FINGERINGS.items()
-            if form["scale"] != _CHORD_FORM["scale"]}
-    return {**base, _CHORD_FORM["id"]: _CHORD_FORM}
-
-
-class ChordRoundApiTests(TestCase):
-    """Chord Inv. rounds carry no direction — see api_round."""
-
-    def test_chord_round_has_null_direction(self):
-        with mock.patch("practice.theory.load_fingerings",
-                         side_effect=_chord_fingerings):
-            resp = self.client.get(
-                "/api/round/?scales=major7_chord_1st_inv")
-        self.assertEqual(resp.status_code, 200)
-        data = resp.json()
-        self.assertEqual(data["category"], "chord")
-        self.assertIsNone(data["direction"])
-        self.assertEqual(data["display_label"], "E Root Drop 2 (1st Inversion)")
-
-    def test_drop3_round_label_names_the_voicing(self):
-        """Drop 3 is E-root only, so the scale's one form is the E-root
-        drop 3 form; its label says "Drop 3" so it reads apart from drop 2."""
-        resp = self.client.get("/api/round/?scales=major7_drop3_chord_1st_inv")
-        self.assertEqual(resp.status_code, 200)
-        data = resp.json()
-        self.assertEqual(data["form_id"], "major7-drop3-chord-e-root-1st-inv")
-        self.assertEqual(data["category"], "chord")
-        self.assertIsNone(data["direction"])
-        self.assertEqual(data["display_label"], "E Root Drop 3 (1st Inversion)")
+                    with mock.patch("practice.views.random.choice",
+                                    side_effect=choose), \
+                         mock.patch("practice.views.random.random",
+                                    return_value=coin) as toss:
+                        data = self.get_round()
+                    accidental = key in theory.SHARP_TO_FLAT
+                    self.assertEqual(
+                        data["key"],
+                        theory.SHARP_TO_FLAT[key]
+                        if accidental and coin < 0.5 else key)
+                    self.assertEqual(toss.called, accidental)
 
 
 class PickFormIdTests(SimpleTestCase):
@@ -352,289 +231,46 @@ class PickFormIdTests(SimpleTestCase):
             parent = views.PARENT_BY_CATEGORY[form["category"]]
             self.by_parent.setdefault(parent, []).append(form_id)
 
-    def scripted_draw(self, form_ids, parent_index, form_index):
-        """Run _pick_form_id with both random.choice draws forced by index.
-        Returns (drawn form id, the sequences the two draws were offered)."""
-        offered = []
-
-        def choose(seq):
-            offered.append(seq)
-            return seq[parent_index if len(offered) == 1 else form_index]
-
-        with mock.patch("practice.views.random.choice", side_effect=choose):
-            form_id = views._pick_form_id(form_ids, self.fingerings)
-        return form_id, offered
-
-    def test_every_parent_subset_reaches_each_form_exactly_once(self):
-        """Each non-empty parent set walks its full (parent, index) grid:
-        no gaps or repeats."""
-        parents = sorted(self.by_parent)
-        subsets = [subset for size in range(1, len(parents) + 1)
-                   for subset in itertools.combinations(parents, size)]
-        for subset in subsets:
-            form_ids = [f for p in subset for f in self.by_parent[p]]
-            parent_pools = [self.by_parent[p] for p in subset]
-            for i, parent in enumerate(subset):
-                for j, expected in enumerate(self.by_parent[parent]):
-                    with self.subTest(parents=subset, parent=parent, index=j):
-                        form_id, offered = self.scripted_draw(form_ids, i, j)
-                        self.assertEqual(form_id, expected)
-                        self.assertEqual(
-                            offered, [parent_pools, self.by_parent[parent]])
-
-    def test_full_pool_parents_are_equally_likely(self):
-        """Seeded draws over the whole pool: each parent ~1/3, each form
-        ~1/(3 * parent size)."""
-        rng = random.Random(20261011)
-        form_ids = list(self.fingerings)
-        draws = 60000
-        parent_counts = Counter()
-        form_counts = Counter()
-        with mock.patch("practice.views.random", rng):
-            for _ in range(draws):
-                form_id = views._pick_form_id(form_ids, self.fingerings)
-                parent = views.PARENT_BY_CATEGORY[
-                    self.fingerings[form_id]["category"]]
-                parent_counts[parent] += 1
-                form_counts[form_id] += 1
-        for parent, forms in self.by_parent.items():
-            with self.subTest(parent=parent):
-                self.assertAlmostEqual(
-                    parent_counts[parent] / draws, 1 / 3, delta=0.01)
-                expected = 1 / (3 * len(forms))
-                for form_id in forms:
-                    self.assertAlmostEqual(
-                        form_counts[form_id] / draws, expected,
-                        delta=expected * 0.25)
-
-
-class PickerParentTests(SimpleTestCase):
-    """The draw's parents must be exactly the picker's headings."""
-
-    def test_every_form_category_has_a_picker_parent(self):
-        categories = {f["category"] for f in theory.load_fingerings().values()}
-        self.assertLessEqual(categories, set(views.PARENT_BY_CATEGORY))
-
     def test_parents_match_picker_headings(self):
         headings = {group["label"] for group in views._exercise_groups()}
         self.assertEqual(set(views.PARENT_BY_CATEGORY.values()), headings)
+        self.assertEqual(set(self.by_parent), headings)
 
+    def test_every_parent_subset_reaches_each_form_exactly_once(self):
+        """Each non-empty parent set walks its full (parent, index) grid."""
+        parents = sorted(self.by_parent)
+        for size in range(1, len(parents) + 1):
+            for subset in itertools.combinations(parents, size):
+                pools = [self.by_parent[p] for p in subset]
+                form_ids = [f for pool in pools for f in pool]
+                for i, pool in enumerate(pools):
+                    for j, expected in enumerate(pool):
+                        with self.subTest(parents=subset, parent=i, index=j):
+                            picks = iter((i, j))
+                            offered = []
 
-class RoundKeySpellingTests(TestCase):
-    """The 50% flat spelling of accidental keys, with both draws mocked."""
+                            def choose(seq):
+                                offered.append(seq)
+                                return seq[next(picks)]
 
-    @staticmethod
-    def pinned_choice(chosen_key, form_id=None):
-        """random.choice replacement keyed by argument, so tests don't
-        care how many draws the view makes or in what order."""
-        def choose(seq):
-            if seq is theory.KEYS:
-                return chosen_key
-            if seq is theory.DIRECTIONS:
-                return "Ascending"
-            return form_id or seq[0]  # the form pool
-        return choose
+                            with mock.patch("practice.views.random.choice",
+                                            side_effect=choose):
+                                got = views._pick_form_id(
+                                    form_ids, self.fingerings)
+                            self.assertEqual(got, expected)
+                            self.assertEqual(offered, [pools, pool])
 
-    def get_round(self, chosen_key, coin, form_id=None):
-        """One /api/round/ with the key draw and flat/sharp coin pinned."""
-        with mock.patch("practice.views.random.choice",
-                        side_effect=self.pinned_choice(chosen_key, form_id)), \
-             mock.patch("practice.views.random.random", return_value=coin):
-            resp = self.client.get("/api/round/")
-        self.assertEqual(resp.status_code, 200)
-        return resp.json()
-
-    def test_every_accidental_key_flat_when_coin_below_half(self):
-        for sharp, flat in theory.SHARP_TO_FLAT.items():
-            with self.subTest(sharp=sharp):
-                data = self.get_round(sharp, coin=0.49999)
-                self.assertEqual(data["key"], flat)
-                # The whole payload is the flat-key resolution: flat-spelled
-                # notes, no sharps anywhere.
-                _, notes = theory.resolve_form(data["form_id"], flat)
-                self.assertEqual(data["notes"], notes)
-                for note in data["notes"]:
-                    self.assertNotIn("#", note["note_name"])
-
-    def test_every_accidental_key_sharp_when_coin_at_or_above_half(self):
-        for sharp in theory.SHARP_TO_FLAT:
-            for coin in (0.5, 0.99999):
-                with self.subTest(sharp=sharp, coin=coin):
-                    data = self.get_round(sharp, coin=coin)
-                    self.assertEqual(data["key"], sharp)
-                    for note in data["notes"]:
-                        self.assertEqual(
-                            note["note_name"],
-                            theory.NOTE_NAMES[note["pitch_class"]])
-
-    def test_natural_keys_never_flip_and_never_draw_the_coin(self):
-        naturals = [k for k in theory.KEYS if k not in theory.SHARP_TO_FLAT]
-        self.assertEqual(len(naturals), 7)
-        for key in naturals:
-            with self.subTest(key=key):
-                with mock.patch("practice.views.random.choice",
-                                side_effect=self.pinned_choice(key)), \
-                     mock.patch("practice.views.random.random") as coin:
-                    resp = self.client.get("/api/round/")
-                self.assertEqual(resp.status_code, 200)
-                self.assertEqual(resp.json()["key"], key)
-                coin.assert_not_called()
-
-    def test_gb_round_spells_cb(self):
-        """End-to-end: a Gb major-scale round spells exactly the Gb major
-        names, Cb included (form pinned — the maj7 arpeggio form has no
-        4th degree, so it never contains a Cb)."""
-        data = self.get_round(
-            "F#", coin=0.0, form_id="major-scale-e-root-1st-finger-form")
-        self.assertEqual(data["key"], "Gb")
-        self.assertEqual(data["form_id"], "major-scale-e-root-1st-finger-form")
-        names = {n["note_name"] for n in data["notes"]}
-        self.assertEqual(names, {"Gb", "Ab", "Bb", "Cb", "Db", "Eb", "F"})
-
-    def test_gb_maj7_arpeggio_round_spelling(self):
-        """The maj7 arpeggio form, flat-spelled end to end:
-        Gb maj7 arpeggio = Gb Bb Db F."""
-        data = self.get_round(
-            "F#", coin=0.0, form_id="major7-arpeggio-e-root-1st-finger-form")
-        self.assertEqual(data["key"], "Gb")
-        self.assertEqual(data["scale"], "Major 7 Arpeggio")
-        self.assertEqual(data["display_label"], "1st Finger Form (E-root)")
-        names = {n["note_name"] for n in data["notes"]}
-        self.assertEqual(names, {"Gb", "Bb", "Db", "F"})
-        # The form skips the high e string entirely.
-        self.assertNotIn(1, {n["string"] for n in data["notes"]})
-
-class RoundFilterTests(ValidRoundMixin, TestCase):
-    """GET /api/round/?scales=... — the start-menu exercise filter.
-
-    The no-param domain is already pinned by RoundApiTests' 400-call
-    test; these cover the filtered paths.
-    """
-
-    def forms_of(self, *scale_ids):
-        return {fid for fid, form in theory.load_fingerings().items()
-                if form["scale"] in scale_ids}
-
-    def test_filter_single_scale_stays_in_domain_over_100_calls(self):
-        seen = set()
-        for _ in range(100):
-            resp = self.client.get("/api/round/?scales=major_pentatonic")
-            self.assertEqual(resp.status_code, 200)
-            data = resp.json()
-            self.assert_valid_round(data)
-            self.assertEqual(data["scale"], "Major Pentatonic")
-            seen.add(data["form_id"])
-        # Every major-pentatonic form (and nothing else) gets served.
-        self.assertEqual(seen, self.forms_of("major_pentatonic"))
-
-    def test_filter_multi_scale(self):
-        seen_names, seen_forms = set(), set()
-        for _ in range(100):
-            resp = self.client.get(
-                "/api/round/?scales=major_scale,minor7_arpeggio")
-            self.assertEqual(resp.status_code, 200)
-            data = resp.json()
-            self.assert_valid_round(data)
-            seen_names.add(data["scale"])
-            seen_forms.add(data["form_id"])
-        self.assertEqual(seen_names, {"Major Scale", "Minor 7 Arpeggio"})
-        self.assertEqual(seen_forms,
-                         self.forms_of("major_scale", "minor7_arpeggio"))
-
-    def test_filter_each_scale_id_individually(self):
-        """Playable ids serve rounds; formless ids are a 400, never a 500."""
-        playable = {form["scale"]
-                    for form in theory.load_fingerings().values()}
-        for scale_id, spec in theory.load_scales().items():
-            with self.subTest(scale=scale_id):
-                resp = self.client.get(f"/api/round/?scales={scale_id}")
-                if scale_id in playable:
-                    self.assertEqual(resp.status_code, 200)
-                    self.assertEqual(resp.json()["scale"], spec["name"])
-                else:
-                    self.assertEqual(resp.status_code, 400)
-                    self.assertIn(scale_id, resp.json()["errors"]["scales"])
-
-    def test_filter_formless_plus_playable_id_still_serves(self):
-        """A mixed filter with one form-less id still has a pool — rounds
-        come from the playable id only."""
-        resp = self.client.get("/api/round/?scales=major_arpeggio,major_scale")
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.json()["scale"], "Major Scale")
-
-    def test_filter_all_scales_param_equivalent_to_absent(self):
-        param = ",".join(theory.load_scales())
-        for _ in range(5):
-            resp = self.client.get(f"/api/round/?scales={param}")
-            self.assertEqual(resp.status_code, 200)
-            self.assert_valid_round(resp.json())
-
-    def test_filter_unknown_id_400_names_bad_ids(self):
-        resp = self.client.get("/api/round/?scales=phrygian")
-        self.assertEqual(resp.status_code, 400)
-        self.assertIn("phrygian", resp.json()["errors"]["scales"])
-
-    def test_filter_mixed_known_unknown_400_names_only_bad(self):
-        resp = self.client.get("/api/round/?scales=major_scale,phrygian,nope")
-        self.assertEqual(resp.status_code, 400)
-        message = resp.json()["errors"]["scales"]
-        self.assertIn("phrygian", message)
-        self.assertIn("nope", message)
-        # The good id is only echoed in the "(known: ...)" tail, never
-        # reported as unknown.
-        self.assertNotIn("major_scale", message.split("(known:")[0])
-
-    def test_filter_empty_value_400(self):
-        resp = self.client.get("/api/round/?scales=")
-        self.assertEqual(resp.status_code, 400)
-        self.assertIn("scales", resp.json()["errors"])
-
-    def test_filter_only_commas_400(self):
-        resp = self.client.get("/api/round/?scales=,,")
-        self.assertEqual(resp.status_code, 400)
-        self.assertIn("scales", resp.json()["errors"])
-
-    def test_filter_duplicate_ids_ok(self):
-        resp = self.client.get("/api/round/?scales=major_scale,major_scale")
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.json()["scale"], "Major Scale")
-
-    def test_filter_trailing_comma_tolerated(self):
-        """Documents the lenient tokenization: empty tokens are dropped."""
-        resp = self.client.get("/api/round/?scales=major_scale,")
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.json()["scale"], "Major Scale")
-
-    def test_filter_garbage_400_never_500(self):
-        cases = {
-            "space in token": "major scale",
-            "wrong case": "MAJOR_SCALE",
-            "literal percent-encoding": "%20",
-            "very long token": "x" * 500,
-            "unicode token": "мажор",
-        }
-        for label, value in cases.items():
-            with self.subTest(case=label):
-                resp = self.client.get("/api/round/", {"scales": value})
-                self.assertEqual(resp.status_code, 400)
-                self.assertIn("scales", resp.json()["errors"])
-
-    def test_filter_narrows_the_selection_pool(self):
-        """Form selection draws from exactly the filtered pool."""
-        expected = [fid for fid, form in theory.load_fingerings().items()
-                    if form["scale"] == "minor_pentatonic"]
-        with mock.patch("practice.views.random.choice",
-                        side_effect=random.choice) as spy:
-            resp = self.client.get("/api/round/?scales=minor_pentatonic")
-        self.assertEqual(resp.status_code, 200)
-        pools = [c.args[0] for c in spy.call_args_list
-                 if c.args[0] is not theory.KEYS
-                 and c.args[0] is not theory.DIRECTIONS]
-        # Parent draw sees one pool (the filtered parent), then the form draw
-        # sees that pool.
-        self.assertEqual(pools, [[expected], expected])
-
-    def test_filter_post_still_405(self):
-        resp = self.client.post("/api/round/?scales=major_scale")
-        self.assertEqual(resp.status_code, 405)
-
+    def test_full_pool_parents_are_equally_likely(self):
+        draws = 60000
+        with mock.patch("practice.views.random", random.Random(20261011)):
+            counts = Counter(
+                views._pick_form_id(list(self.fingerings), self.fingerings)
+                for _ in range(draws))
+        for parent, forms in self.by_parent.items():
+            with self.subTest(parent=parent):
+                self.assertAlmostEqual(
+                    sum(counts[f] for f in forms) / draws, 1 / 3, delta=0.01)
+                share = 1 / (3 * len(forms))
+                for form_id in forms:
+                    self.assertAlmostEqual(
+                        counts[form_id] / draws, share, delta=share * 0.25)
