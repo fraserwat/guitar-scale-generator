@@ -83,19 +83,71 @@ class ShippedConfigTests(SimpleTestCase):
                     string: [f - anchor for f in form["tab"][label]]
                     for label, string in theory.TAB_STRINGS.items()})
 
-    def test_drop3_voicings(self):
-        """Strings E-D-G-B only: a close voicing with its 3rd-from-top tone
-        (the bass) dropped an octave."""
-        drop3 = [f for f in theory.load_fingerings().values()
-                 if "drop3" in f["id"]]
-        self.assertEqual(len(drop3), 20)
-        for form in drop3:
-            with self.subTest(form=form["id"]):
-                self.assertEqual(
-                    [label for label in "EADGBe" if form["tab"][label]],
-                    ["E", "D", "G", "B"])
-                bass, d, g, b = pitches(form["tab"])
-                self.assertTrue(d < bass + 12 < g <= b)
+    def test_chord_voicings(self):
+        """One note on each of four strings, four distinct tones: a close
+        voicing with one voice dropped an octave."""
+        scales = theory.load_scales()
+        # menu_group: (form count, strings used counting up from the anchor,
+        # position from the top of the close voicing of the dropped voice)
+        table = {"drop_2": (60, (0, 1, 2, 3), 2),
+                 "drop_3": (20, (0, 2, 3, 4), 3)}
+        for group, (count, strings, voice) in table.items():
+            chords = [f for f in theory.load_fingerings().values()
+                      if f["category"] == "chord"
+                      and scales[f["scale"]]["menu_group"] == group]
+            self.assertEqual(len(chords), count)
+            for form in chords:
+                with self.subTest(form=form["id"]):
+                    lowest = "EADGBe".index(form["anchor"][-1].upper())
+                    self.assertEqual(
+                        {s: len(f) for s, f in form["tab"].items() if f},
+                        {"EADGBe"[lowest + i]: 1 for i in strings})
+                    notes = pitches(form["tab"])
+                    self.assertEqual(len({p % 12 for p in notes}), 4)
+                    # Raising the bass an octave restores the close voicing.
+                    close = sorted([notes[0] + 12, *notes[1:]])
+                    self.assertLess(close[-1] - close[0], 12)
+                    self.assertEqual(close[-voice], notes[0] + 12)
+
+    def test_non_chord_forms_play_every_scale_tone_once(self):
+        """From lowest note to highest: no gaps, no repeats."""
+        scales = theory.load_scales()
+        for form_id, form in theory.load_fingerings().items():
+            if form["category"] == "chord":
+                continue
+            with self.subTest(form=form_id):
+                intervals = scales[form["scale"]]["intervals"]
+                notes = sorted(pitches(form["tab"]))
+                # Pitch 0 is low E; TABs are in A, 5 semitones up.
+                self.assertEqual(notes, [
+                    p for p in range(notes[0], notes[-1] + 1)
+                    if (p - 5) % 12 in intervals])
+
+    def test_higher_starting_finger_sits_lower_on_the_neck(self):
+        """The finger on the root sets the hand position."""
+        groups = {}
+        for form in theory.load_fingerings().values():
+            if form["starting_finger"]:
+                frets = [f for fs in form["tab"].values() for f in fs]
+                groups.setdefault((form["scale"], form["anchor"]), {})[
+                    form["starting_finger"]] = sum(frets) / len(frets)
+        for group, position in groups.items():
+            with self.subTest(group=group):
+                by_finger = [position[finger] for finger in sorted(position)]
+                self.assertEqual(by_finger, sorted(by_finger, reverse=True))
+
+    def test_caged_shapes_climb_the_neck_in_order(self):
+        """C, A, G, E, D, then C again an octave up."""
+        boxes = {}
+        for form in theory.load_fingerings().values():
+            if form["caged_shape"]:
+                boxes.setdefault(form["scale"], {})[form["caged_shape"]] = min(
+                    f for fs in form["tab"].values() for f in fs)
+        self.assertEqual(len(boxes), 2)
+        for scale, lowest in boxes.items():
+            with self.subTest(scale=scale):
+                above_c = [(lowest[s] - lowest["C"]) % 12 for s in "CAGED"]
+                self.assertEqual(above_c, sorted(set(above_c)))
 
     def test_drop2_arpeggios_contain_their_drop2_chord(self):
         fingerings = theory.load_fingerings()
@@ -197,6 +249,9 @@ class BrokenConfigTests(SimpleTestCase):
         # (case, config, fragments the error must mention)
         cases = [
             ("not a mapping", ["x"], "mapping"),
+            ("unknown field", {**PENT, "starting_finer": 1}, "starting_finer"),
+            ("misspelt required field",
+             {**without(PENT, "anchor"), "anchr": "root_low_e"}, "anchr"),
             ("legacy schema", {**PENT, "offsets": {}}, "legacy"),
             *[(f"missing {f}", without(PENT, f), f) for f in
               ("id", "scale", "name", "anchor", "example_key", "tab")],
@@ -267,6 +322,44 @@ class BrokenConfigTests(SimpleTestCase):
                 with self.assertRaisesMessage(theory.ConfigError, fragment):
                     load(*forms)
 
+    def test_duplicate_yaml_keys_are_rejected(self):
+        form_text = yaml.safe_dump(PENT, sort_keys=False)
+        cases = {
+            "scale id": (theory.load_scales, "x: {}\nx: {}\n", "'x'"),
+            "scale field":
+                (theory.load_scales, "x: {name: a, name: b}\n", "'name'"),
+            "form field": (theory.load_fingerings,
+                           form_text + "name: Other\n", "'name'"),
+            "tab string": (theory.load_fingerings,
+                           form_text.replace("tab:\n", "tab:\n  E: [5]\n"),
+                           "'E'"),
+        }
+        for name, (loader, text, key) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp, "bad.yaml")
+                path.write_text(text)
+                target = tmp if loader is theory.load_fingerings else path
+                with self.assertRaisesMessage(theory.ConfigError,
+                                              f"duplicate key {key}"):
+                    loader(target)
+
+    def test_stray_files_in_the_forms_folder_are_rejected(self):
+        for name in ("x.YAML", "x.yaml.txt", "x.yaml~", "nested/x.Yml"):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                Path(tmp, "form.yaml").write_text(yaml.safe_dump(PENT))
+                stray = Path(tmp, name)
+                stray.parent.mkdir(exist_ok=True)
+                stray.write_text("")
+                with self.assertRaisesMessage(theory.ConfigError, stray.name):
+                    theory.load_fingerings(tmp)
+
+    def test_readme_and_dotfiles_are_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "form.yaml").write_text(yaml.safe_dump(PENT))
+            for name in ("README.md", ".DS_Store", ".form.yaml.swp"):
+                Path(tmp, name).write_text("")
+            self.assertEqual(list(theory.load_fingerings(tmp)), ["pent"])
+
     def test_scale_definitions(self):
         good = {"name": "X", "intervals": [0, 4, 7, 11], "category": "arpeggio"}
         voiced = {**good, "inversion": 0, "menu_group": "drop_2"}
@@ -279,12 +372,17 @@ class BrokenConfigTests(SimpleTestCase):
             ({}, "non-empty mapping"),
             (["x"], "non-empty mapping"),
             ({"x": "y"}, "must be a mapping"),
+            *[({scale_id: good}, "scale id") for scale_id in
+              (True, 5, None, "", "a,b", "a b", "A", "a-b", "_a")],
+            ({"x": {**good, "inversoin": 0}}, "inversoin"),
             *[({"x": {**good, **patch}}, field) for field, patch in (
                 ("name", {"name": ""}), ("name", {"name": 5}),
                 ("intervals", {"intervals": []}),
                 ("intervals", {"intervals": "047"}),
                 ("intervals", {"intervals": [0, 12]}),
                 ("intervals", {"intervals": [-1]}),
+                ("intervals", {"intervals": [False, 4]}),
+                ("intervals", {"intervals": [0, True]}),
                 ("category", {"category": "mode"}),
                 ("menu_group", {"inversion": 0}),
                 ("inversion", {"menu_group": "drop_2"}))],
@@ -292,6 +390,8 @@ class BrokenConfigTests(SimpleTestCase):
                 ("inversion", {"inversion": 4}),
                 ("inversion", {"inversion": -1}),
                 ("inversion", {"inversion": "0"}),
+                ("inversion", {"inversion": False}),
+                ("inversion", {"inversion": True}),
                 ("menu_group", {"menu_group": "drop_4"}))],
             *[({"x": {**good, "category": "chord", **patch}}, field)
               for field, patch in (("inversion", {"menu_group": "drop_2"}),

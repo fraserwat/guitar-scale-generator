@@ -2,8 +2,9 @@
 
 Files live under a subfolder per scale category — `scales/`, `pentatonics/`,
 `arpeggios/`, `chords/` — loaded recursively (`load_fingerings()` globs
-`**/*.yaml`), so any further nesting inside those (e.g. `chords/major7/`)
-needs no code change. The subfolder is purely organisational; nothing reads
+`**/*.yaml` and `**/*.yml`), so any further nesting inside those (e.g. `chords/major7/`)
+needs no code change. Any other file here, apart from `README.md` and
+dotfiles, is an error, so a misnamed form can't be skipped. The subfolder is purely organisational; nothing reads
 the path itself, only the `scale`/`category` fields below.
 
 Each YAML file defines one fingering form as a **hand-authored TAB** — the
@@ -84,6 +85,8 @@ They still play Ascending or Descending like any arpeggio.
 - `id`, `scale`, `name`, `anchor`, `example_key`, `tab` are required;
   `id` non-empty and unique across all files; `scale` must exist in
   `scales.yaml`; the legacy `offsets` schema is rejected with a hint.
+- Unknown or misspelt fields and duplicate YAML keys are errors, here and
+  in `scales.yaml`. Scale ids are lowercase words joined by underscores.
 - `example_key` must be `A`.
 - `tab` must have exactly the string keys `E A D G B e` (low to high,
   case-sensitive), each a list of ints; a string may hold 0..n notes —
