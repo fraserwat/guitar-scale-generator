@@ -75,7 +75,7 @@ carries neither `starting_finger` nor `caged_shape`.
 
 An arpeggio scale built around a chord voicing (`major7_drop2_arpeggio`)
 takes the same `inversion` and `menu_group` pair. Its forms carry no
-`starting_finger`, are labelled `"0th Inversion Form (D-root)"`, get their own
+`starting_finger`, are labelled `"<nth> Inversion Form (D-root)"`, get their own
 "Drop 2" checkbox under Arpeggios, and follow the chord bass-note rule below.
 They still play Ascending or Descending like any arpeggio.
 

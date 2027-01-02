@@ -74,7 +74,7 @@ VALID_CHORD_FORM = {
 }
 
 # Expected shipped forms.
-EXPECTED_FORM_COUNTS = {"scale": 12, "arpeggio": 35, "pentatonic": 10, "chord": 80}
+EXPECTED_FORM_COUNTS = {"scale": 12, "arpeggio": 38, "pentatonic": 10, "chord": 80}
 EXPECTED_FORM_IDS = {
     "major7-chord-e-root-0th-inv",
     "major7-chord-e-root-1st-inv",
@@ -213,6 +213,9 @@ EXPECTED_FORM_IDS = {
     "dominant7-drop2-arpeggio-d-root-0th-inv",
     "minor7b5-drop2-arpeggio-d-root-0th-inv",
     "diminished7-drop2-arpeggio-d-root-0th-inv",
+    "major7-drop2-arpeggio-d-root-2nd-inv",
+    "dominant7-drop2-arpeggio-d-root-2nd-inv",
+    "minor7-drop2-arpeggio-d-root-1st-inv",
 }
 
 
@@ -231,9 +234,9 @@ def load_temp(*forms):
 
 
 class ShippedConfigTests(SimpleTestCase):
-    def test_137_configs_load_and_validate(self):
+    def test_140_configs_load_and_validate(self):
         fingerings = theory.load_fingerings()
-        self.assertEqual(len(fingerings), 137)
+        self.assertEqual(len(fingerings), 140)
 
     def test_drop3_forms_are_e_root_on_strings_e_d_g_b(self):
         """Drop 3 is E-root only, voiced on strings E-D-G-B with A and high
@@ -381,7 +384,8 @@ class ShippedConfigTests(SimpleTestCase):
                 self.assertIsNone(form["caged_shape"])
                 self.assertIsNone(form["starting_finger"])
                 self.assertEqual(form["display_label"],
-                                 f"0th Inversion Form ({root_label}-root)")
+                                 f"{theory.ordinal(theory.load_scales()[form['scale']]['inversion'])} "
+                                 f"Inversion Form ({root_label}-root)")
             else:
                 self.assertIsNone(form["caged_shape"])
                 self.assertIn(form["starting_finger"], (1, 2, 3, 4))
@@ -408,16 +412,33 @@ class ShippedConfigTests(SimpleTestCase):
                 self.assertEqual(form["tab"], {
                     "E": [], "A": [], "D": d, "G": g, "B": b, "e": e})
 
+    def test_drop2_arpeggio_inversions_match_the_source_tab(self):
+        """Source TABs are in F. Maj7 and dom7 are moved to key A an octave
+        down. Min7 takes its upper root on the D string, not G."""
+        expected = {
+            "major7-drop2-arpeggio-d-root-2nd-inv":
+                ([2], [1, 2], [2, 5], [4, 5]),
+            "dominant7-drop2-arpeggio-d-root-2nd-inv":
+                ([2, 5], [2], [2, 5], [3, 5]),
+            "minor7-drop2-arpeggio-d-root-1st-inv":
+                ([10, 14], [12], [10, 13], [12, 15]),
+        }
+        fingerings = theory.load_fingerings()
+        for form_id, (d, g, b, e) in expected.items():
+            with self.subTest(form=form_id):
+                self.assertEqual(fingerings[form_id]["tab"], {
+                    "E": [], "A": [], "D": d, "G": g, "B": b, "e": e})
+
     def test_drop2_arpeggios_contain_their_drop2_chord(self):
         fingerings = theory.load_fingerings()
-        for chord in ("major7", "dominant7", "minor7", "minor7b5",
-                      "diminished7"):
-            with self.subTest(chord=chord):
-                arpeggio = fingerings[f"{chord}-drop2-arpeggio-d-root-0th-inv"]
-                shape = fingerings[f"{chord}-chord-d-root-0th-inv"]
+        arpeggios = [f for f in fingerings if "drop2-arpeggio" in f]
+        self.assertEqual(len(arpeggios), 8)
+        for form_id in arpeggios:
+            with self.subTest(form=form_id):
+                shape = fingerings[form_id.replace("drop2-arpeggio", "chord")]
                 for string, frets in shape["tab"].items():
-                    self.assertLessEqual(set(frets),
-                                         set(arpeggio["tab"][string]))
+                    self.assertLessEqual(
+                        set(frets), set(fingerings[form_id]["tab"][string]))
 
     def test_offsets_derived_from_tab(self):
         """offset = authored fret - example-key anchor fret (A -> 5 on the
