@@ -404,8 +404,10 @@
     if (timeLeft > 0) return;
     clearInterval(timerId);
     timerId = null;
-    if (retryQueue.length === 0) { endGame(); return; }
-    overtime = true; // finish the in-flight round, then drain the queue
+    // A round on screen always gets judged; only a pending fetch is dropped.
+    if (phase === "loading" && retryQueue.length === 0) { endGame(); return; }
+    // Finish the round on screen, then drain the queue.
+    overtime = true;
   }
 
   // ---- Exercise picker ------------------------------------------------------
