@@ -7,6 +7,7 @@ the source of truth and the theory here validates it. Loading fails loudly,
 naming the file, string and fret. No Django imports.
 """
 
+import re
 from collections.abc import Mapping
 from functools import cache
 from pathlib import Path
@@ -53,6 +54,13 @@ STANDARD_TUNING = {
 }
 
 WINDOW_SIZE = 6
+
+# Lowercase words joined by underscores. Also keeps ids safe in the
+# comma-separated ?scales= filter.
+SCALE_ID = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*")
+SCALE_FIELDS = ("name", "intervals", "category", "inversion", "menu_group")
+REQUIRED_FORM_FIELDS = ("id", "scale", "name", "anchor", "example_key", "tab")
+FORM_FIELDS = (*REQUIRED_FORM_FIELDS, "caged_shape", "starting_finger")
 
 FORM_ID_MAX_LENGTH = 64
 
@@ -216,6 +224,41 @@ def anchor_fret(key: str, anchor: str = "root_low_e") -> int:
 # Config loading + validation
 # ---------------------------------------------------------------------------
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that rejects duplicate keys instead of keeping the last."""
+
+    def construct_mapping(self, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            if not isinstance(key_node, yaml.ScalarNode):
+                continue
+            # Compare resolved tag + text, so `on` and `"on"` stay distinct.
+            key = (key_node.tag, key_node.value)
+            if key in seen:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"duplicate key {key_node.value!r}",
+                    key_node.start_mark)
+            seen.add(key)
+        return super().construct_mapping(node, deep)
+
+
+def _read_yaml(path: Path) -> object:
+    with open(path, encoding="utf-8") as fh:
+        try:
+            return yaml.load(fh, Loader=_UniqueKeyLoader)
+        except yaml.YAMLError as exc:
+            raise ConfigError(f"{path}: {exc}") from exc
+
+
+def _reject_unknown_fields(spec: dict, known: tuple, where: object) -> None:
+    unknown = [k for k in spec if k not in known]
+    if unknown:
+        raise ConfigError(
+            f"{where}: unknown field(s) {', '.join(map(repr, unknown))} "
+            f"(known: {', '.join(known)})"
+        )
+
+
 @cache
 def load_scales(path: str | Path | None = None) -> Mapping[str, dict]:
     """Load and validate scales.yaml.
@@ -223,15 +266,20 @@ def load_scales(path: str | Path | None = None) -> Mapping[str, dict]:
     Returns a read-only (cached, shared) {scale_id: spec} mapping.
     """
     path = Path(path) if path else SCALES_FILE
-    with open(path, encoding="utf-8") as fh:
-        raw = yaml.safe_load(fh)
+    raw = _read_yaml(path)
     if not isinstance(raw, dict) or not raw:
         raise ConfigError(f"{path}: expected a non-empty mapping of scale ids")
 
     scales = {}
     for scale_id, spec in raw.items():
+        if not isinstance(scale_id, str) or not SCALE_ID.fullmatch(scale_id):
+            raise ConfigError(
+                f"{path}: scale id {scale_id!r} must be lowercase words joined "
+                f"by underscores (YAML reads bare on/off/yes/no as booleans)"
+            )
         if not isinstance(spec, dict):
             raise ConfigError(f"{path}: scale {scale_id!r} must be a mapping")
+        _reject_unknown_fields(spec, SCALE_FIELDS, f"{path}: scale {scale_id!r}")
         name = spec.get("name")
         intervals = spec.get("intervals")
         category = spec.get("category")
@@ -240,7 +288,7 @@ def load_scales(path: str | Path | None = None) -> Mapping[str, dict]:
         if (
             not isinstance(intervals, list)
             or not intervals
-            or not all(isinstance(i, int) and 0 <= i <= 11 for i in intervals)
+            or not all(_is_int(i) and 0 <= i <= 11 for i in intervals)
         ):
             raise ConfigError(
                 f"{path}: scale {scale_id!r} 'intervals' must be a non-empty "
@@ -261,7 +309,7 @@ def load_scales(path: str | Path | None = None) -> Mapping[str, dict]:
             and ("inversion" in spec or "menu_group" in spec)
         )
         if voiced:
-            if not isinstance(inversion, int) or not 0 <= inversion <= len(intervals) - 1:
+            if not _is_int(inversion) or not 0 <= inversion <= len(intervals) - 1:
                 raise ConfigError(
                     f"{path}: scale {scale_id!r} 'inversion' is required for "
                     f"category {category!r} and must be an int 0-{len(intervals) - 1} "
@@ -312,8 +360,9 @@ def _validate_fingering(raw: object, path: Path, scales: Mapping[str, dict]) -> 
             f"(see practice/configs/fingerings/README.md)"
         )
 
-    required = ("id", "scale", "name", "anchor", "example_key", "tab")
-    missing = [k for k in required if k not in raw]
+    # Before the missing check, so a misspelt field is named.
+    _reject_unknown_fields(raw, FORM_FIELDS, path)
+    missing = [k for k in REQUIRED_FORM_FIELDS if k not in raw]
     if missing:
         raise ConfigError(f"{path}: missing required field(s): {', '.join(missing)}")
 
@@ -535,13 +584,21 @@ def load_fingerings(
     scales = load_scales(scales_path)
 
     fingerings = {}
-    files = sorted([*dir_path.rglob("*.yaml"), *dir_path.rglob("*.yml")])
+    files = []
+    for path in sorted(dir_path.rglob("*")):
+        if not path.is_file():
+            continue
+        if path.suffix in (".yaml", ".yml"):
+            files.append(path)
+        elif path.name != "README.md" and not path.name.startswith("."):
+            raise ConfigError(
+                f"{path}: not a .yaml/.yml file, so it would never load "
+                f"(only README.md and dotfiles may sit alongside forms)"
+            )
     if not files:
         raise ConfigError(f"No fingering configs found in {dir_path}")
     for path in files:
-        with open(path, encoding="utf-8") as fh:
-            raw = yaml.safe_load(fh)
-        form = _validate_fingering(raw, path, scales)
+        form = _validate_fingering(_read_yaml(path), path, scales)
         if form["id"] in fingerings:
             raise ConfigError(
                 f"{path}: duplicate fingering id {form['id']!r} "
