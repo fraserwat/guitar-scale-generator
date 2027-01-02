@@ -25,7 +25,7 @@ EXPECTED_ROOT_FRETS_LOW_G = {
     "F#": 11, "G": 12, "G#": 1, "A": 2, "A#": 3, "B": 4,
 }
 
-# All 16 shipped non-chord scales: id -> (name, intervals, category).
+# All 19 shipped non-chord scales: id -> (name, intervals, category).
 EXPECTED_SCALES = {
     "major_pentatonic": ("Major Pentatonic", [0, 2, 4, 7, 9], "pentatonic"),
     "minor_pentatonic": ("Minor Pentatonic", [0, 3, 5, 7, 10], "pentatonic"),
@@ -48,6 +48,12 @@ EXPECTED_SCALES = {
         ("Minor 7b5 Arpeggio", [0, 3, 6, 10], "arpeggio"),
     "diminished7_drop2_arpeggio":
         ("Diminished 7 Arpeggio", [0, 3, 6, 9], "arpeggio"),
+    "major7_drop2_arpeggio_2nd_inv":
+        ("Major 7 Arpeggio", [0, 4, 7, 11], "arpeggio"),
+    "dominant7_drop2_arpeggio_2nd_inv":
+        ("Dominant 7 Arpeggio", [0, 4, 7, 10], "arpeggio"),
+    "minor7_drop2_arpeggio_1st_inv":
+        ("Minor 7 Arpeggio", [0, 3, 7, 10], "arpeggio"),
     "major_scale": ("Major Scale", [0, 2, 4, 5, 7, 9, 11], "scale"),
     "natural_minor_scale":
         ("Natural Minor Scale", [0, 2, 3, 5, 7, 8, 10], "scale"),
@@ -371,9 +377,12 @@ class TabRoundTripTests(SimpleTestCase):
                 self.assertEqual(frets_by_string(notes), expected)
 
     def test_no_note_sounds_below_the_low_root(self):
-        """Scale/arpeggio only. CAGED boxes and chord forms are exempt."""
+        """Root-based forms only. CAGED boxes, chords and inversions are
+        exempt."""
         for form_id, form in theory.load_fingerings().items():
             if form["category"] in theory.CAGED_CATEGORIES:
+                continue
+            if theory.load_scales()[form["scale"]]["inversion"]:
                 continue
             if form["category"] == "chord":
                 continue
@@ -497,7 +506,7 @@ class ResolveFormExhaustiveTests(SimpleTestCase):
     def test_every_form_every_key(self):
         fingerings = theory.load_fingerings()
         scales = theory.load_scales()
-        self.assertEqual(len(fingerings), 137)
+        self.assertEqual(len(fingerings), 140)
         for form_id, form in fingerings.items():
             intervals = set(scales[form["scale"]]["intervals"])
             all_offsets = [o for offs in form["offsets"].values() for o in offs]

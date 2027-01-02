@@ -1,0 +1,14 @@
+# Key A, bass on D string fret 10.
+# The source plays the upper root on G; moved to D to fit the 6-fret window.
+id: minor7-drop2-arpeggio-d-root-1st-inv
+scale: minor7_drop2_arpeggio_1st_inv
+name: "Minor 7 Arpeggio — 1st Inversion Form (D-root)"
+anchor: root_low_d
+example_key: A
+tab:
+  E: []
+  A: []
+  D: [10, 14]
+  G: [12]
+  B: [10, 13]
+  e: [12, 15]

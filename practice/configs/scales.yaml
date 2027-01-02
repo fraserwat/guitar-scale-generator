@@ -74,6 +74,24 @@ diminished7_drop2_arpeggio:
   category: arpeggio
   inversion: 0
   menu_group: drop_2
+major7_drop2_arpeggio_2nd_inv:
+  name: "Major 7 Arpeggio"
+  intervals: [0, 4, 7, 11]
+  category: arpeggio
+  inversion: 2
+  menu_group: drop_2
+dominant7_drop2_arpeggio_2nd_inv:
+  name: "Dominant 7 Arpeggio"
+  intervals: [0, 4, 7, 10]
+  category: arpeggio
+  inversion: 2
+  menu_group: drop_2
+minor7_drop2_arpeggio_1st_inv:
+  name: "Minor 7 Arpeggio"
+  intervals: [0, 3, 7, 10]
+  category: arpeggio
+  inversion: 1
+  menu_group: drop_2
 major_scale:
   name: "Major Scale"
   intervals: [0, 2, 4, 5, 7, 9, 11]

@@ -75,7 +75,9 @@ class IndexPageTests(TestCase):
 
     DROP_2_ARPEGGIOS = tuple(
         f"{chord}_drop2_arpeggio" for chord in (
-            "major7", "minor7", "dominant7", "minor7b5", "diminished7"))
+            "major7", "minor7", "dominant7", "minor7b5", "diminished7")) + tuple(
+        f"{chord}_drop2_arpeggio_{inv}_inv" for chord, inv in (
+            ("major7", "2nd"), ("dominant7", "2nd"), ("minor7", "1st")))
 
     def test_index_scale_and_arpeggio_items(self):
         """Exact Scales + Arpeggios checkboxes, in order."""
@@ -189,7 +191,8 @@ class ValidRoundMixin:
             self.assertIsNone(data["caged_shape"])
             self.assertIsNone(data["starting_finger"])
             self.assertEqual(data["display_label"],
-                             "0th Inversion Form (D-root)")
+                             f"{theory.ordinal(scales[form['scale']]['inversion'])} "
+                             "Inversion Form (D-root)")
         else:
             self.assertIsNone(data["caged_shape"])
             self.assertIsInstance(data["starting_finger"], int)
